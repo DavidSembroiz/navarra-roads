@@ -12,9 +12,11 @@ Interactive map of every Navarra road with a 1–3 digit number (A-1, AP-15, N-1
   `J`/`K` go to the next/previous road, `?` opens the glossary and shortcuts. Links like `index.html#NA-150` open a road
   directly, and Back returns to the previous road.
 - **Examen**: rounds of 10 questions with road labels and type colours hidden (find a road on the map, name the
-  highlighted road, which road joins the towns in its official name). Answer with a click or the keys `1`–`4`. It uses the
-  road types switched on in the filters. The result lists every answer; missed roads are remembered in the browser and
-  come first in the next round, and "Repetir" drills only those.
+  highlighted road, which road joins the places in its official name). Roads under 3 km are never "find" questions. On the
+  map a click only marks a road; "Confirmar" (or `Enter`) answers. With the keyboard, `1`–`4` number four candidate roads
+  on the map (or pick an option). It uses the road types switched on in the filters, and a round survives a reload.
+  The result lists every answer; missed roads keep their numbers on the map, open their card from the list or the map,
+  are remembered in the browser and come first in the next round, and "Repetir" drills only those.
 
 ## Run
 
@@ -41,5 +43,9 @@ python scripts/build_data.py
 ```
 
 The build checks itself: the parsed PDF rows must add up to the PDF's own totals per road class.
+
+"Conecta con" combines the catalogue's start/end references with junctions read from the IDENA axes: the axes form a
+topological network, so two roads that connect share an exact vertex, while bridges cross without one. Bump the `?v=`
+on the three files in `index.html` after a rebuild so browsers don't mix a cached `navarra.js` with a new `app.js`.
 
 AP-68 is not in the foral catalogue (it's a State road), so its data comes from IDENA only.

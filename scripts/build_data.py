@@ -229,6 +229,19 @@ def main():
                 break
         trav_by_ref[t["ref"]].append(dict(loc=loc, mun=mun, pkIni=t["pkIni"], pkFin=t["pkFin"], km=t["km"]))
 
+    # Junctions: IDENA axes are a topological network, so connected roads share an exact vertex. Crossings without a
+    # shared vertex are bridges (e.g. AP-15-R over AP-68) and are not junctions.
+    vkey = lambda p: (round(p[0], 5), round(p[1], 5))
+    verts = {r: {vkey(p) for l in ls for p in l} for r, ls in lines_by_ref.items()}
+    owners = defaultdict(set)
+    for r, vs in verts.items():
+        for v in vs:
+            owners[v].add(r)
+    joins = defaultdict(set)
+    for rs in owners.values():
+        for r in rs:
+            joins[r] |= rs - {r}
+
     refs = sorted(lines_by_ref)
     missing = [r for r in cat_by_ref if REF_RE.fullmatch(r) and r not in lines_by_ref]
     assert not missing, f"catalogue roads without geometry: {missing}"
@@ -237,6 +250,8 @@ def main():
     for ref in refs:
         raw_lines = lines_by_ref[ref]
         cat = sorted(cat_by_ref.get(ref, []), key=lambda t: (t["tramo"], t["pkIni"]))
+        for t in cat:  # "PK 83.13" -> "PK 83,13" like the rest of the catalogue
+            t["origen"], t["final"] = (re.sub(r"(\d)\.(\d)", r"\1,\2", t[k]) for k in ("origen", "final"))
         if not cat:  # e.g. AP-68: state road, in IDENA but not in the foral catalogue
             cat = [dict(ref=ref, tramo=k, name=p["CARRETERA"], pkIni=p["PKORIGEN"], pkFin=p["PKFINAL"],
                         origen=p["ORIGEN"], final=p["FINAL"], km=round(p["PKFINAL"] - p["PKORIGEN"], 2),
@@ -279,13 +294,26 @@ def main():
                 name=tv["loc"].title(), mun=tv["mun"].title(), pop=None, pk=tv["pkIni"], trav=None, lat=None, lon=None))
             item["pk"] = tv["pkIni"] if item["trav"] is None else min(item["pk"], tv["pkIni"])
             item["trav"] = round((item["trav"] or 0) + tv["km"], 2)
-        # Towns the road passes close to without entering (motorways bypass almost everything)
+        # Towns the road passes close to without entering (motorways bypass almost everything). Roads under 2 km
+        # (city accesses) skip this: every suburb would be "near" a 260 m slip road.
+        road_km = sum(t["km"] for t in cat)
         for t in towns:
-            if id(t) in crossed or t["pop"] < 300 or not (rb[0] <= t["lon"] <= rb[2] and rb[1] <= t["lat"] <= rb[3]):
+            if road_km < 2 or id(t) in crossed or t["pop"] < 300 or not (rb[0] <= t["lon"] <= rb[2] and rb[1] <= t["lat"] <= rb[3]):
                 continue
             d, cp = to_road(t)
             if d <= 1.5:
                 crossed[id(t)] = entry(t, nearest_pk(cp), near=round(d, 1))
+        if road_km < 2 and not crossed:  # a short access still says where it is: its single nearest locality
+            t = min((t for t in towns if t["pop"] >= 300), key=lambda t: to_road(t)[0])
+            d, cp = to_road(t)
+            crossed[id(t)] = entry(t, nearest_pk(cp), near=round(d, 1))
+        # Towns named in the official route ("PAMPLONA - AOIZ - LUMBIER") always appear, even a few km off the axis
+        named = {norm(re.sub(r"\(.*?\)", "", p).replace('"', "")) for nm in {t["name"] for t in cat} for p in nm.split(" - ")}
+        for t in towns:
+            if id(t) not in crossed and norm(t["name"]) in named:
+                d, cp = to_road(t)
+                if d <= 5:
+                    crossed[id(t)] = entry(t, nearest_pk(cp), near=round(d, 1))
         towns_list = sorted(crossed.values(), key=lambda x: (x["pk"] is None, x["pk"] or 0))
         for x in towns_list:  # self-check: a wrong same-name match lands tens of km away; official travesías can sit ~5 km off the IDENA axis
             if x["lat"] is not None:
@@ -317,18 +345,23 @@ def main():
                             busiest=f'{busiest["LUGARINI"]} → {busiest["LUGARFIN"]}', stations=len(imd),
                             year=max(i["FECHADATE"][:4] for i in imd))
 
-        def nearest_town(pt):
-            t = min(towns, key=lambda t: dist_km((t["lon"], t["lat"]), pt))
+        route = [norm(re.sub(r"\(.*?\)", "", p).replace('"', "")) for p in cat[0]["name"].split(" - ")] if " - " in cat[0]["name"] else []
+
+        def end_town(pt, named):
+            # the town the official name puts at this end wins when it is within 4 km (NA-132 starts at Estella-Lizarra,
+            # whose centre is farther than Villatuerta's); otherwise the nearest town
+            cands = [t for t in towns_by_name.get(named, []) if dist_km((t["lon"], t["lat"]), pt) <= 4] if named else []
+            t = min(cands or towns, key=lambda t: dist_km((t["lon"], t["lat"]), pt))
             return dict(name=t["name"], km=round(dist_km((t["lon"], t["lat"]), pt), 1))
 
         ends = [p for line in raw_lines for p in (line[0], line[-1])]
         start_pt = pkpts[0][1] if pkpts else ends[0]
         end_pt = pkpts[-1][1] if pkpts else ends[-1]
 
-        roads.append(dict(startTown=nearest_town(start_pt), endTown=nearest_town(end_pt),
+        roads.append(dict(startTown=end_town(start_pt, route[0] if route else None), endTown=end_town(end_pt, route[-1] if route else None),
             ref=ref, name=" · ".join(dict.fromkeys(t["name"] for t in cat)), cls=max(km_by_cls, key=km_by_cls.get), inCatalog=ref in cat_by_ref,
             km=round(sum(t["km"] for t in cat), 2), tramos=cat, towns=towns_list, imd=imd_info,
-            links=sorted({r for t in cat for r in REF_RE.findall(t["origen"] + " " + t["final"]) if r != ref}),
+            links=sorted(({r for t in cat for r in REF_RE.findall(t["origen"] + " " + t["final"])} | joins[ref]) - {ref}),
             pks=[[pk, round(c[1], 5), round(c[0], 5)] for pk, c in pkpts],
             lines=[latlon(l) for l in parts], labels=labels))
 

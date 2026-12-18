@@ -13,18 +13,16 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
-  <main id="map" aria-label="Mapa de Navarra"><p id="boot" class="boot" role="status">Cargando mapa…</p></main>
-
   <aside id="panel" class="glass" aria-label="Lista de carreteras">
     <button class="sheet-handle" data-act="sheet" aria-expanded="true" aria-label="Reducir lista"></button>
     <header class="brand">
       <span class="logo" aria-hidden="true" data-icon="route"></span>
       <h1>Carreteras de Navarra</h1>
       <button id="exam-btn" class="exam-btn" title="Pon a prueba lo que sabes: 10 preguntas"><span data-icon="quiz"></span>Examen</button>
-      <p><span id="count"></span> carreteras · <span id="totalkm"></span> km · Catálogo 2023</p>
+      <p title="Carreteras de 1 a 3 cifras del Catálogo de Carreteras de Navarra 2023"><span id="count"></span> carreteras · <span id="totalkm"></span> km</p>
     </header>
     <section id="exam" class="exam" hidden aria-label="Examen"></section>
     <div class="search-row">
@@ -48,14 +46,16 @@
     <button data-act="labels" aria-pressed="true" aria-label="Nombres de localidades y carreteras" title="Etiquetas"><span data-icon="tag"></span></button>
     <button data-act="sat" aria-pressed="false" aria-label="Imagen de satélite" title="Satélite"><span data-icon="globe"></span></button>
     <button data-act="theme" aria-label="Cambiar a modo claro" title="Cambiar a modo claro"><span data-icon="moon"></span></button>
+    <button data-act="help" aria-label="Glosario y atajos" title="Glosario y atajos (?)"><span data-icon="help"></span></button>
   </div>
+  <main id="map" aria-label="Mapa de Navarra"><p id="boot" class="boot" role="status">Cargando mapa…</p></main>
   <dialog id="help" class="help" aria-labelledby="help-title"></dialog>
   <div id="toast" aria-hidden="true"></div>
   <div id="sr" class="sr-only" role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script src="data/navarra.js"></script>
-  <script src="app.js" onerror="document.getElementById('boot').textContent='No se pudo cargar la aplicación. Recarga la página.'"></script>
+  <script src="data/navarra.js?v=11"></script>
+  <script src="app.js?v=11" onerror="document.getElementById('boot').textContent='No se pudo cargar la aplicación. Recarga la página.'"></script>
 </body>
 </html>
