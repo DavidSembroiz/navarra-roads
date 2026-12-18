@@ -8,7 +8,10 @@ Interactive map of every Navarra road with a 1–3 digit number (A-1, AP-15, N-1
 - Sidebar search matches road number, name, or any town the road crosses (e.g. `lumbier`).
 - Filter chips show/hide road classes; map controls toggle labels, satellite imagery and dark mode
   (remembered, dark by default).
-- `/` focuses search, `Enter` opens the first result, `Esc` closes the details. Links like `index.html#NA-150` open a road directly.
+- `/` focuses search, `↑`/`↓` move through results, `Enter` opens one, `Esc` clears the search or closes the details,
+  `J`/`K` go to the next/previous road. Links like `index.html#NA-150` open a road directly, and Back returns to the previous road.
+- **Examen**: rounds of 10 questions with road labels hidden (find a road on the map, name the highlighted road,
+  which road joins two towns). It uses the road types switched on in the filters.
 
 ## Run
 

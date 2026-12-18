@@ -148,6 +148,16 @@ def dist_km(a, b):
     return math.hypot((a[0] - b[0]) * kx, (a[1] - b[1]) * 110.57)
 
 
+def seg_dist_km(p, a, b):
+    """Distance from p to segment a-b (all [lon,lat]) in km, and the closest point."""
+    kx, ky = 111.32 * math.cos(math.radians(42.7)), 110.57
+    ax, ay, bx, by, px, py = a[0] * kx, a[1] * ky, b[0] * kx, b[1] * ky, p[0] * kx, p[1] * ky
+    dx, dy = bx - ax, by - ay
+    t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+    cx, cy = ax + t * dx, ay + t * dy
+    return math.hypot(px - cx, py - cy), (cx / kx, cy / ky)
+
+
 def pip(pt, ring):
     x, y, inside = pt[0], pt[1], False
     j = len(ring) - 1
@@ -187,7 +197,9 @@ def main():
         for gx in range(int(t["bbox"][0] * 100), int(t["bbox"][2] * 100) + 1):
             for gy in range(int(t["bbox"][1] * 100), int(t["bbox"][3] * 100) + 1):
                 grid[gx, gy].append(t)
-    town_by_name = {norm(t["name"]): t for t in towns}
+    towns_by_name = defaultdict(list)  # several entities share a name (e.g. two Oteiza)
+    for t in towns:
+        towns_by_name[norm(t["name"])].append(t)
     municipios = {norm(t["mun"]) for t in towns}
 
     lines_by_ref, idena_tramos = defaultdict(list), defaultdict(dict)
@@ -237,29 +249,48 @@ def main():
         def nearest_pk(pt):
             return min(pkpts, key=lambda q: dist_km(q[1], pt))[0] if pkpts else None
 
-        # Towns whose núcleo polygon the road axis passes through
+        segs = [(a, b) for line in raw_lines for a, b in zip(line, line[1:])]
+        xs, ys = [p[0] for l in raw_lines for p in l], [p[1] for l in raw_lines for p in l]
+        rb = (min(xs) - 0.03, min(ys) - 0.03, max(xs) + 0.03, max(ys) + 0.03)
+
+        def to_road(t):  # (km from town centre to the axis, closest axis point)
+            return min((seg_dist_km((t["lon"], t["lat"]), a, b) for a, b in segs), key=lambda d: d[0])
+
+        def entry(t, pk, **kw):
+            return dict(name=t["name"], mun=t["mun"], pop=t["pop"], pk=pk, lat=round(t["lat"], 5), lon=round(t["lon"], 5),
+                        trav=None, **kw)
+
+        # Towns whose núcleo polygon the road axis passes through (keyed by the entity itself, not its name)
         found = {}
         for line in raw_lines:
             for pt in line:
                 for t in grid.get((int(pt[0] * 100), int(pt[1] * 100)), ()):
-                    if t["name"] in found:
+                    if id(t) in found:
                         continue
                     b = t["bbox"]
                     if b[0] <= pt[0] <= b[2] and b[1] <= pt[1] <= b[3] and any(pip(pt, r) for r in t["rings"]):
-                        found[t["name"]] = pt
-        crossed = {}
-        for name, pt in found.items():
-            t = town_by_name[norm(name)]
-            crossed[norm(name)] = dict(name=t["name"], mun=t["mun"], pop=t["pop"], pk=nearest_pk(pt),
-                                       lat=round(t["lat"], 5), lon=round(t["lon"], 5), trav=None)
+                        found[id(t)] = (t, pt)
+        crossed = {id(t): entry(t, nearest_pk(pt)) for t, pt in found.values()}
         for tv in trav_by_ref.get(ref, []):
-            k, t = norm(tv["loc"]), town_by_name.get(norm(tv["loc"]))
-            item = crossed.setdefault(k, dict(name=t["name"] if t else tv["loc"].title(), mun=t["mun"] if t else tv["mun"].title(),
-                                              pop=t["pop"] if t else None, pk=tv["pkIni"], trav=None,
-                                              lat=round(t["lat"], 5) if t else None, lon=round(t["lon"], 5) if t else None))
+            cands = towns_by_name.get(norm(tv["loc"]), [])
+            same_mun = [t for t in cands if tv["mun"] and norm(t["mun"]) == norm(tv["mun"])]
+            t = min(same_mun or cands, key=lambda t: to_road(t)[0]) if cands else None
+            item = crossed.setdefault(id(t) if t else ("trav", tv["loc"]), entry(t, tv["pkIni"]) if t else dict(
+                name=tv["loc"].title(), mun=tv["mun"].title(), pop=None, pk=tv["pkIni"], trav=None, lat=None, lon=None))
             item["pk"] = tv["pkIni"] if item["trav"] is None else min(item["pk"], tv["pkIni"])
             item["trav"] = round((item["trav"] or 0) + tv["km"], 2)
+        # Towns the road passes close to without entering (motorways bypass almost everything)
+        for t in towns:
+            if id(t) in crossed or t["pop"] < 300 or not (rb[0] <= t["lon"] <= rb[2] and rb[1] <= t["lat"] <= rb[3]):
+                continue
+            d, cp = to_road(t)
+            if d <= 1.5:
+                crossed[id(t)] = entry(t, nearest_pk(cp), near=round(d, 1))
         towns_list = sorted(crossed.values(), key=lambda x: (x["pk"] is None, x["pk"] or 0))
+        for x in towns_list:  # self-check: a wrong same-name match lands tens of km away; official travesías can sit ~5 km off the IDENA axis
+            if x["lat"] is not None:
+                d = to_road(dict(lon=x["lon"], lat=x["lat"]))[0]
+                assert d < 8, f"{ref}: {x['name']} ({x['mun']}) is {d:.1f} km from the road"
 
         # Simplified geometry + label points every ~25 km
         parts = [simplify(l, 0.00008) for l in chain(raw_lines)]
@@ -323,7 +354,7 @@ def main():
     print(f"{len(roads)} roads, {len(town_labels)} towns, {len(js) / 1e6:.2f} MB")
     for r in roads:
         print(f'{r["ref"]:9} {r["cls"]:4} {r["km"]:7.2f} km  tramos={len(r["tramos"])} towns={len(r["towns"])} '
-              f'trav={sum(1 for t in r["towns"] if t["trav"])} imd={"y" if r["imd"] else "-"} pks={len(r["pks"])} links={",".join(r["links"])}')
+              f'trav={sum(1 for t in r["towns"] if t["trav"])} near={sum(1 for t in r["towns"] if t.get("near") is not None)} imd={"y" if r["imd"] else "-"} pks={len(r["pks"])} links={",".join(r["links"])}')
 
 
 if __name__ == "__main__":
