@@ -128,9 +128,11 @@ const pad = (withDetails) => mobile()
 
 // ---------- Map ----------
 const map = L.map("map", { zoomControl: false, minZoom: 7, zoomSnap: 0.25, preferCanvas: true });
-const DATA_ATTR = 'Datos: <a href="https://idena.navarra.es">IDENA</a> / Gobierno de Navarra (CC BY 4.0) · Catálogo de Carreteras 2023';
+// Leaflet's own credit is optional; Esri (basemap terms) and IDENA (CC BY 4.0) must stay. Full sources are in each road card.
+map.attributionControl.setPrefix(false);
+const DATA_ATTR = '<a href="https://idena.navarra.es">IDENA</a> (CC BY 4.0)';
 const esri = (svc, maxZoom = 16) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`,
-  { attribution: `Mapa base &copy; Esri · ${DATA_ATTR}`, maxZoom });
+  { attribution: `&copy; Esri · ${DATA_ATTR}`, maxZoom });
 const BASES = { light: esri("Canvas/World_Light_Gray_Base"), dark: esri("Canvas/World_Dark_Gray_Base"), sat: esri("World_Imagery", 18) };
 let tileWarned = false;
 Object.values(BASES).forEach((b) => b.on("tileerror", () => {
