@@ -15,8 +15,9 @@ Interactive map of every Navarra road with a 1–3 digit number (A-1, AP-15, N-1
   highlighted road, which road joins the places in its official name). Roads under 3 km are never "find" questions. On the
   map a click only marks a road; "Confirmar" (or `Enter`) answers. With the keyboard, `1`–`4` number four candidate roads
   on the map (or pick an option). It uses the road types switched on in the filters, and a round survives a reload.
-  The result lists every answer; missed roads keep their numbers on the map, open their card from the list or the map,
-  are remembered in the browser and come first in the next round, and "Repetir" drills only those.
+  After a miss, the two answer rows switch the map between your pick and the right road. The result lists the misses,
+  then the hits (each opens its road card) over a plain map; misses are remembered in the browser and come first in the
+  next round, and "Repetir" drills only those. A new round starts with nothing lit and clears the search.
 
 ## Run
 
@@ -43,6 +44,8 @@ python scripts/build_data.py
 ```
 
 The build checks itself: the parsed PDF rows must add up to the PDF's own totals per road class.
+
+After changing how the map moves (`moveMap` in `app.js`), run `node scripts/check_move_queue.js`.
 
 "Conecta con" combines the catalogue's start/end references with junctions read from the IDENA axes: the axes form a
 topological network, so two roads that connect share an exact vertex, while bridges cross without one. Bump the `?v=`
