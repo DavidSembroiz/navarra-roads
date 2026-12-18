@@ -69,7 +69,8 @@ const mask = L.polygon([world, ...boundary], { stroke: false, interactive: false
 const outline = L.polyline(boundary.map((r) => [...r, r[0]]), { weight: 1.5, dashArray: "6 5", interactive: false }).addTo(map);
 const navBounds = outline.getBounds();
 map.fitBounds(navBounds, pad(false));
-map.setMaxBounds(navBounds.pad(0.8));
+// Loose leash: bigger than any screen at minZoom 7, so dragging never springs back (a tight one blocked panning on phones).
+map.setMaxBounds(navBounds.pad(5));
 
 const halo = L.layerGroup().addTo(map);
 const pkLayer = L.layerGroup().addTo(map);
