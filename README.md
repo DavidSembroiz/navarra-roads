@@ -45,6 +45,8 @@ python scripts/build_data.py
 
 The build checks itself: the parsed PDF rows must add up to the PDF's own totals per road class.
 
+After changing how the map moves (`moveMap` in `app.js`), run `node scripts/check_move_queue.js`.
+
 "Conecta con" combines the catalogue's start/end references with junctions read from the IDENA axes: the axes form a
 topological network, so two roads that connect share an exact vertex, while bridges cross without one. Bump the `?v=`
 on the three files in `index.html` after a rebuild so browsers don't mix a cached `navarra.js` with a new `app.js`.

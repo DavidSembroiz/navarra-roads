@@ -160,8 +160,7 @@ map.createPane("pklabels").style.zIndex = 615;
 ["towns", "shields", "pklabels", "tooltipPane", "markerPane"].forEach((p) => map.getPane(p).setAttribute("aria-hidden", "true"));
 const roadRenderer = L.canvas({ tolerance: matchMedia("(pointer: coarse)").matches ? 14 : 7 });
 const haloRenderer = L.canvas({ pane: "halo" });
-// While zooming, Leaflet stretches the last canvas frame; the thick halo then smears off the road. Hide it until redrawn.
-// Animated moves, one at a time. Leaflet drops a move started while a CSS zoom animation runs (or is about to start),
+// Animated moves, one at a time (checked by scripts/check_move_queue.js: keep this block self-contained). Leaflet drops a move started while a CSS zoom animation runs (or is about to start),
 // so a quick "Siguiente" or a second click left the map on the old view: the latest move waits for the current one.
 let moving = 0, pendingMove = null;
 function moveMap(fn) {
@@ -179,6 +178,7 @@ function moveDone() {
 const fitTo = (b, o = {}) => moveMap(() => map.fitBounds(b, { ...o, animate: !reduced }));
 const viewTo = (c, z) => moveMap(() => map.setView(c, z, { animate: !reduced }));
 map.on("moveend", () => moving && moveDone());
+// While zooming, Leaflet stretches the last canvas frame; the thick halo then smears off the road. Hide it until redrawn.
 map.on("zoomstart", () => map.getPane("halo").classList.add("moving"));
 map.on("zoomend", () => requestAnimationFrame(() => map.getPane("halo").classList.remove("moving")));
 // PK dots and search rings: SVG above the roads. A second full-map canvas there would swallow road hover.
@@ -460,8 +460,7 @@ function renderList() {
   // one Tab stop for the whole list (the open road, else the first); arrows move inside it
   (document.getElementById(`row-${selectedRef}`) || list.querySelector(".road-item"))?.setAttribute("tabindex", "0");
   clearTimeout(srTimer);
-  const n = searchHits?.size; // counted now: starting an exam clears the hits before the announcement runs
-  if (q) srTimer = setTimeout(() => (sr.textContent = n ? `${n} ${plural(n, "carretera", "carreteras")}` : "Ninguna carretera"), 600);
+  if (q) srTimer = setTimeout(() => (sr.textContent = searchHits.size ? `${searchHits.size} ${plural(searchHits.size, "carretera", "carreteras")}` : "Ninguna carretera"), 600);
   applyStyles();
   syncRingLabels();
 }
