@@ -65,8 +65,11 @@ const haloRenderer = L.canvas({ pane: "halo" });
 
 // Fade everything outside Navarra so the region reads as "the map".
 const world = [[-90, -180], [-90, 180], [90, 180], [90, -180]];
-const mask = L.polygon([world, ...boundary], { stroke: false, interactive: false }).addTo(map);
-const outline = L.polyline(boundary.map((r) => [...r, r[0]]), { weight: 1.5, dashArray: "6 5", interactive: false }).addTo(map);
+// SVG drawn a full screen beyond the view, so edges revealed while dragging are already shaded
+// (the default canvas only redraws on release, flashing the bare basemap).
+const maskRenderer = L.svg({ padding: 1 });
+const mask = L.polygon([world, ...boundary], { stroke: false, interactive: false, renderer: maskRenderer }).addTo(map);
+const outline = L.polyline(boundary.map((r) => [...r, r[0]]), { weight: 1.5, dashArray: "6 5", interactive: false, renderer: maskRenderer }).addTo(map);
 const navBounds = outline.getBounds();
 map.fitBounds(navBounds, pad(false));
 // Loose leash: bigger than any screen at minZoom 7, so dragging never springs back (a tight one blocked panning on phones).
