@@ -909,14 +909,21 @@ function examPick(ref) {
   examEl.querySelector(".exam-q .shield.neutral")?.classList.replace("neutral", r.cls);
   const fb = examEl.querySelector(".exam-fb");
   fb.className = `exam-fb ${ok ? "ok" : "ko"}`;
-  // no verdict text: the pick (✕) above the right road (✓), each with its badge and full name, says it
-  const row = (x, good, label) => `<li class="fb-road ${good ? "ok" : "ko"}"><span class="mark">${icon(good ? "check" : "x")}</span>`
-    + `${shield(x)}<span class="nm"><span class="sr-only">${label}: </span>${esc(title(x.name))}</span></li>`;
-  fb.innerHTML = `<span class="sr-only">${ok ? "Correcto." : "Incorrecto."}</span><ul class="fb-roads">`
-    + (!ok && byRef[ref] ? row(byRef[ref], false, "Tu respuesta") : "") + row(r, true, "Respuesta correcta") + "</ul>"
-    + (!ok && byRef[ref] ? `<button class="text-btn peek" data-act="peek" data-ref="${ref}" aria-pressed="false">Ver dónde está la ${esc(ref)}</button>` : "");
+  // no verdict text: the pick (✕) above the right road (✓), each with its badge and full name, says it.
+  // After a miss both rows are toggle buttons: the one pressed is the road drawn on the map (the right one first).
+  const miss = !ok && byRef[ref];
+  const row = (x, good, label) => {
+    const inner = `<span class="mark">${icon(good ? "check" : "x")}</span>${shield(x)}`
+      + `<span class="nm"><span class="sr-only">${label}: </span>${esc(title(x.name))}</span>`;
+    return miss
+      ? `<button class="fb-road ${good ? "ok" : "ko"}" data-act="show" data-ref="${x.ref}" aria-pressed="${good}" title="Ver en el mapa">${inner}${icon("crosshair")}</button>`
+      : `<div class="fb-road ok">${inner}</div>`;
+  };
+  fb.innerHTML = `<span class="sr-only">${ok ? "Correcto." : "Incorrecto."}</span>`
+    + `<div class="fb-roads"${miss ? ` role="group" aria-label="Ver en el mapa"` : ""}>`
+    + (miss ? row(byRef[ref], false, "Tu respuesta") : "") + row(r, true, "Respuesta correcta") + "</div>";
   examEl.querySelector(".exam-score-now").textContent = `${exam.score} ${plural(exam.score, "acierto", "aciertos")}`;
-  // one road on the map at a time: the answer; "Ver dónde está…" swaps to the wrong pick and back
+  // one road on the map at a time: the answer first; after a miss the two rows switch between it and the pick
   selectedRef = q.ref;
   hoverRef = null;
   applyStyles();
@@ -963,13 +970,12 @@ examEl.addEventListener("click", (e) => {
   if (act === "retry") return examStart([...new Set(exam.log.filter((l) => !l.ok).map((l) => l.ref))]);
   if (act === "next") { exam.i++; return exam.i < exam.n ? examShow() : examResult(); }
   if (act === "confirm") return exam.cand && examPick(exam.cand);
-  if (act === "peek") {
-    const b = e.target.closest("[data-act]"), q = exam.qs[exam.i], on = b.getAttribute("aria-pressed") !== "true";
-    b.setAttribute("aria-pressed", on);
-    b.textContent = on ? `Volver a la ${q.ref}` : `Ver dónde está la ${b.dataset.ref}`;
-    selectedRef = on ? b.dataset.ref : q.ref;
+  if (act === "show") { // one road on the map at a time: the row pressed
+    const ref = e.target.closest("[data-act]").dataset.ref;
+    examEl.querySelectorAll('[data-act="show"]').forEach((b) => b.setAttribute("aria-pressed", b.dataset.ref === ref));
+    selectedRef = ref;
     applyStyles();
-    return examFit([selectedRef]);
+    return examFit([ref]);
   }
   const pick = e.target.closest("[data-pick]");
   if (pick) return examPick(pick.dataset.pick);
