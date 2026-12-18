@@ -909,10 +909,10 @@ function examPick(ref) {
   examEl.querySelector(".exam-q .shield.neutral")?.classList.replace("neutral", r.cls);
   const fb = examEl.querySelector(".exam-fb");
   fb.className = `exam-fb ${ok ? "ok" : "ko"}`;
-  // the verdict, then the pick (✕) above the right road (✓), each with its badge and full name
+  // no verdict text: the pick (✕) above the right road (✓), each with its badge and full name, says it
   const row = (x, good, label) => `<li class="fb-road ${good ? "ok" : "ko"}"><span class="mark">${icon(good ? "check" : "x")}</span>`
     + `${shield(x)}<span class="nm"><span class="sr-only">${label}: </span>${esc(title(x.name))}</span></li>`;
-  fb.innerHTML = (ok ? `<b class="verdict">¡Correcto!</b>` : `<span class="sr-only">Incorrecto.</span>`) + `<ul class="fb-roads">`
+  fb.innerHTML = `<span class="sr-only">${ok ? "Correcto." : "Incorrecto."}</span><ul class="fb-roads">`
     + (!ok && byRef[ref] ? row(byRef[ref], false, "Tu respuesta") : "") + row(r, true, "Respuesta correcta") + "</ul>"
     + (!ok && byRef[ref] ? `<button class="text-btn peek" data-act="peek" data-ref="${ref}" aria-pressed="false">Ver dónde está la ${esc(ref)}</button>` : "");
   examEl.querySelector(".exam-score-now").textContent = `${exam.score} ${plural(exam.score, "acierto", "aciertos")}`;
