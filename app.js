@@ -137,12 +137,14 @@ const pad = (withDetails) => mobile()
   : { paddingTopLeft: [448, 24], paddingBottomRight: [withDetails && !narrow() ? 440 : 24, 24] };
 
 // ---------- Map ----------
-const map = L.map("map", { zoomControl: false, minZoom: 7, zoomSnap: 0.25, preferCanvas: true });
+// Moves use Leaflet's CSS zoom animation (fitBounds/setView), not flyTo: flyTo redraws labels and loads tiles on every
+// frame, which stutters on slow phones; the CSS one scales the drawn map once. Threshold 7: overview -> a short road animates.
+const map = L.map("map", { zoomControl: false, minZoom: 7, zoomSnap: 0.25, preferCanvas: true, zoomAnimationThreshold: 7 });
 // Leaflet's own credit is optional; Esri (basemap terms) and IDENA (CC BY 4.0) must stay. Full sources are in each road card.
 map.attributionControl.setPrefix(false);
 const DATA_ATTR = '<a href="https://idena.navarra.es">IDENA</a> (CC BY 4.0)';
 const esri = (svc, maxZoom = 16) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`,
-  { attribution: `&copy; Esri · ${DATA_ATTR}`, maxZoom });
+  { attribution: `&copy; Esri · ${DATA_ATTR}`, maxZoom, updateWhenZooming: false }); // tiles load once the zoom settles
 const BASES = { light: esri("Canvas/World_Light_Gray_Base"), dark: esri("Canvas/World_Dark_Gray_Base"), sat: esri("World_Imagery", 18) };
 let tileWarned = false;
 Object.values(BASES).forEach((b) => b.on("tileerror", () => {
@@ -330,7 +332,7 @@ const controls = {
   help: () => openHelp(),
   zoomin: () => { userMoved = true; map.zoomIn(); },
   zoomout: () => { userMoved = true; map.zoomOut(); },
-  fit: () => map.flyToBounds(navBounds, { ...pad(!!selectedRef), duration: reduced ? 0 : 0.6 }),
+  fit: () => map.fitBounds(navBounds, { ...pad(!!selectedRef), animate: !reduced }),
   labels: (b) => { labelsOn = !labelsOn; b.setAttribute("aria-pressed", labelsOn); refreshLabels(); },
   sat: (b) => { satellite = !satellite; b.setAttribute("aria-pressed", satellite); localStorage.setItem("sat", satellite ? "1" : "0"); applyTheme(); },
   theme: () => {
@@ -555,7 +557,7 @@ function select(ref, { fit = true, push = true, focus = true } = {}) {
     refreshLabels();
     if (hadFocus) (exam ? examEl.querySelector(`.exam-review [data-ref="${prev}"]`) : document.getElementById(`row-${prev}`) || search)?.focus({ preventScroll: true });
     // back to where the user was before opening the card (closing a 260 m road must not leave the map at zoom 15)
-    if (prev && viewBefore) map.flyTo(...viewBefore, { duration: reduced ? 0 : 0.6 });
+    if (prev && viewBefore) map.setView(...viewBefore, { animate: !reduced });
     viewBefore = null;
     return;
   }
@@ -575,7 +577,7 @@ function select(ref, { fit = true, push = true, focus = true } = {}) {
   if (focus) document.getElementById("d-title").focus({ preventScroll: true });
 }
 addEventListener("popstate", () => (exam && !exam.finished) || select(decodeURIComponent(location.hash.slice(1)), { push: false }));
-const zoomToRoad = (r) => map.flyToBounds(r.layer.getBounds(), { ...pad(true), maxZoom: r.km < 2 ? 15 : 13, duration: reduced ? 0 : 0.7 });
+const zoomToRoad = (r) => map.fitBounds(r.layer.getBounds(), { ...pad(true), maxZoom: r.km < 2 ? 15 : 13, animate: !reduced });
 
 // Catalogue start/end text as a place: "PK 209,11 de AP-68" -> "Enlace con AP-68"; limits, borders, roundabouts as written.
 const endPlace = (s) => { const t = title(s), m = t.match(/^PK [\d,]+ (?:de )?([A-Z]{1,2}-\d+(?:-[A-Z])?)/); return m ? `Enlace con ${m[1]}` : t; };
@@ -718,7 +720,7 @@ details.addEventListener("click", (e) => {
   const ll = t ? [t.lat, t.lon] : e.target.closest("[data-ll]")?.dataset.ll.split(",").map(Number);
   if (!ll) return;
   if (mobile() && cardSheet.px() > innerHeight * 0.6) cardSheet.set(innerHeight * 0.5);
-  map.flyTo(ll, 14, { duration: reduced ? 0 : 0.6 });
+  map.setView(ll, 14, { animate: !reduced });
 });
 
 // ---------- Exam: find a road, name the lit road, which road joins two towns ----------
@@ -807,7 +809,7 @@ function examEnd() {
   if (mobile()) listSheet.set(innerHeight * 0.46);
   renderList(); // also clears the missed-roads highlight
   refreshLabels();
-  map.flyToBounds(navBounds, { ...pad(false), duration: reduced ? 0 : 0.6 });
+  map.fitBounds(navBounds, { ...pad(false), animate: !reduced });
   examBtn.focus();
 }
 // Fit the asked road; short roads zoom in further. With context, also the nearest town of 1,500+ people, so a lone
@@ -821,7 +823,7 @@ function examFit(refs, context = false) {
     b.extend([near[1], near[2]]);
   }
   const km = Math.min(...refs.map((ref) => byRef[ref].km));
-  map.flyToBounds(b, { ...pad(false), maxZoom: km < 2 ? 14 : km < 10 ? 12 : 11, duration: reduced ? 0 : 0.6 });
+  map.fitBounds(b, { ...pad(false), maxZoom: km < 2 ? 14 : km < 10 ? 12 : 11, animate: !reduced });
 }
 // Keyboard fallback for "find": the 4 options get numbers on the map; 1–4 marks one, Intro confirms.
 const candLayer = L.layerGroup().addTo(map);
@@ -862,7 +864,7 @@ function examShow() {
   if (q.kind === "find" && lastInput === "key") showCands(q);
   fitExamSheet(true); // size the sheet first: the map fit pads by its height
   if (q.kind === "name") examFit([q.ref], true);
-  else map.flyToBounds(navBounds, { ...pad(false), duration: reduced ? 0 : 0.6 });
+  else map.fitBounds(navBounds, { ...pad(false), animate: !reduced });
   examEl.querySelector(".exam-q").focus({ preventScroll: true });
   saveExam();
 }
@@ -946,7 +948,7 @@ function examResult() {
   searchHits = new Set(miss.map((l) => l.ref)); // light the missed roads on the map
   applyStyles();
   if (mobile()) listSheet.set(innerHeight * 0.6);
-  map.flyToBounds(navBounds, { ...pad(false), duration: reduced ? 0 : 0.6 });
+  map.fitBounds(navBounds, { ...pad(false), animate: !reduced });
   const pct = exam.score / exam.n;
   examEl.innerHTML = `
     <div class="exam-top"><span>Resultado</span><span></span><button class="text-btn" data-act="quit">Salir</button></div>
