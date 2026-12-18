@@ -167,8 +167,6 @@ kbd { font: 600 11px var(--font-ui); padding: 2px 7px; border-radius: 6px; borde
 body.exam .search-row, body.exam #filters, body.exam #list { display: none; }
 body.exam:not(.exam-done) .leaflet-tooltip.tip, body.exam .exam-btn { display: none; }
 /* Siguiente / Confirmar stay in view in a short phone sheet */
-.exam-next.sticky { position: sticky; bottom: 8px; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
-.exam-next.sticky + .exam-next.sticky { margin-top: 8px; }
 .cand-num span { position: absolute; transform: translate(-50%, -50%); display: grid; place-items: center; width: 26px; height: 26px;
   border-radius: 50%; background: var(--ink); color: var(--surface-solid); font: 700 14px var(--font-ui); box-shadow: 0 0 0 2px var(--surface-solid); }
 .exam { flex: 1; overflow-y: auto; padding: 4px 18px 20px; border-top: 1px solid var(--line); }
@@ -199,7 +197,7 @@ body.exam:not(.exam-done) .leaflet-tooltip.tip, body.exam .exam-btn { display: n
 .exam-fb { color: var(--ink-2); }
 .exam-fb.ok .verdict { color: var(--ok); }
 .exam-fb.ko .verdict { color: var(--ko); }
-.exam-fb .shield { margin: 0 2px; }
+.exam-fb .fb-name { color: var(--muted); }
 .exam-fb .peek { display: block; margin: 6px 0 0 -4px; padding: 4px; }
 .exam-next { width: 100%; height: 46px; margin-top: 14px; border: 0; border-radius: 12px; background: var(--ink); color: var(--surface-solid); font-weight: 600; }
 .exam-next:hover { filter: brightness(1.08); }
@@ -213,10 +211,6 @@ body.exam:not(.exam-done) .leaflet-tooltip.tip, body.exam .exam-btn { display: n
 .shield.AP { background: var(--s-AP); } .shield.A { background: var(--s-A); } .shield.VD { background: var(--s-VD); }
 .shield.CAP { background: var(--s-CAP); } .shield.IG { background: var(--s-IG); } .shield.ICF { background: var(--s-ICF); color: #1a1205; }
 .shield.ext { background: #6b7280; }
-/* double border for the classes drawn as double lines (AP next to A, CAP next to IG) */
-.shield.AP, .shield.CAP { box-shadow: inset 0 0 0 1.5px var(--s-AP), inset 0 0 0 2.5px rgba(255, 255, 255, .9), 0 1px 3px rgba(0, 0, 0, .25); }
-.shield.CAP { box-shadow: inset 0 0 0 1.5px var(--s-CAP), inset 0 0 0 2.5px rgba(255, 255, 255, .9), 0 1px 3px rgba(0, 0, 0, .25); }
-.chip[data-cls="AP"] i, .chip[data-cls="CAP"] i { box-shadow: inset 0 0 0 2.5px var(--surface-solid); }
 button.shield { cursor: pointer; transition: transform .15s var(--ease); }
 button.shield:hover { transform: translateY(-1px); }
 

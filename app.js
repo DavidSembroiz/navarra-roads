@@ -846,10 +846,6 @@ function examShow() {
   selectedRef = q.kind === "name" ? q.ref : null;
   hoverRef = null;
   applyStyles();
-  // "find" needs the map: shrink the phone sheet to just the question
-  if (mobile()) listSheet.set(q.kind === "find" ? Math.min(260, innerHeight * 0.4) : innerHeight * 0.46);
-  if (q.kind === "name") examFit([q.ref], true);
-  else map.flyToBounds(navBounds, { ...pad(false), duration: reduced ? 0 : 0.6 });
   const prompt = q.kind === "find" ? `Encuentra en el mapa la ${neutral(r)}`
     : q.kind === "name" ? "¿Qué carretera está resaltada en el mapa?"
     : `¿Qué carretera ${joinText(r)}?`;
@@ -861,11 +857,23 @@ function examShow() {
     <h2 class="exam-q" tabindex="-1">${prompt}</h2>
     ${q.kind === "find" ? `<p class="exam-hint">Haz clic o toca la carretera en el mapa.<span class="sr-only"> Con teclado: pulsa del 1 al 4 para marcar una de las carreteras numeradas en el mapa e Intro para confirmar.</span></p>` : `<div class="exam-opts">${opts}</div>`}
     <p class="exam-fb" role="status"></p>
-    <button class="exam-next sticky" data-act="confirm" hidden>Confirmar</button>
-    <button class="exam-next sticky" data-act="next" hidden>${exam.i + 1 < exam.n ? "Siguiente pregunta" : "Ver resultado"}</button>`;
+    <button class="exam-next" data-act="confirm" hidden>Confirmar</button>
+    <button class="exam-next" data-act="next" hidden>${exam.i + 1 < exam.n ? "Siguiente pregunta" : "Ver resultado"}</button>`;
   if (q.kind === "find" && lastInput === "key") showCands(q);
+  fitExamSheet(true); // size the sheet first: the map fit pads by its height
+  if (q.kind === "name") examFit([q.ref], true);
+  else map.flyToBounds(navBounds, { ...pad(false), duration: reduced ? 0 : 0.6 });
   examEl.querySelector(".exam-q").focus({ preventScroll: true });
   saveExam();
+}
+// Phone: the exam sheet opens at 55% (room for the question, the options and Confirmar) and grows only when the
+// answer feedback needs more, so "Siguiente pregunta" is always in view; it never shrinks mid-question.
+function fitExamSheet(fresh = false) {
+  if (!mobile()) return;
+  // .exam stretches to fill the panel, so measure its last visible child, not its own height
+  const last = [...examEl.children].filter((c) => !c.hidden).pop();
+  const need = last.getBoundingClientRect().bottom + examEl.scrollTop - panel.getBoundingClientRect().top + 22;
+  listSheet.set(Math.max(fresh ? innerHeight * 0.55 : listSheet.px(), need));
 }
 // "find": a click (or 1–4) only marks a road; Confirmar (or Intro) answers, so a slip on a crowded junction is not final.
 function examMark(ref) {
@@ -876,6 +884,7 @@ function examMark(ref) {
   const b = examEl.querySelector('[data-act="confirm"]');
   b.hidden = false;
   examEl.querySelector(".exam-fb").textContent = "Carretera marcada. Toca otra para cambiarla.";
+  fitExamSheet();
 }
 // Map clicks only answer "find" questions; elsewhere they would score the highlighted road for free.
 function examMapClick(ref) {
@@ -905,18 +914,21 @@ function examPick(ref) {
   examEl.querySelector(".exam-q .shield.neutral")?.classList.replace("neutral", r.cls);
   const fb = examEl.querySelector(".exam-fb");
   fb.className = `exam-fb ${ok ? "ok" : "ko"}`;
-  fb.innerHTML = `<b class="verdict">${ok ? "¡Correcto!" : "No."}</b> ${!ok && byRef[ref] ? `Has elegido la ${shield(byRef[ref])}. ` : ""}La respuesta: ${shield(r)} ${esc(title(r.name))}`
+  // the right road is already marked (green option, or the question's own badge for "find"): just the verdict and its
+  // name; "join" questions are built from the name, so it would only repeat them
+  fb.innerHTML = `<b class="verdict">${ok ? "¡Correcto!" : "No."}</b>${ok ? "" : `<span class="sr-only"> Es la ${esc(q.ref)}.</span>`}`
+    + (q.kind !== "join" ? ` <span class="fb-name">${esc(title(r.name))}</span>` : "")
     + (!ok && byRef[ref] ? `<button class="text-btn peek" data-act="peek" data-ref="${ref}" aria-pressed="false">Ver dónde está la ${esc(ref)}</button>` : "");
   examEl.querySelector(".exam-score-now").textContent = `${exam.score} ${plural(exam.score, "acierto", "aciertos")}`;
   // one road on the map at a time: the answer; "Ver dónde está…" swaps to the wrong pick and back
   selectedRef = q.ref;
   hoverRef = null;
   applyStyles();
-  examFit([q.ref]);
   const next = examEl.querySelector('[data-act="next"]');
   next.hidden = false;
   next.focus({ preventScroll: true });
-  next.scrollIntoView({ block: "nearest" }); // phone: the sheet is short; the button is sticky but may start below
+  fitExamSheet();
+  examFit([q.ref]);
   saveExam();
 }
 const examWhat = (l) => (l.kind === "find" ? "Encontrarla en el mapa" : l.kind === "name" ? "Reconocerla resaltada"
