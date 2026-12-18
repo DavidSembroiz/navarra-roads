@@ -361,6 +361,7 @@ button.shield:hover { transform: translateY(-1px); }
 @media (max-width: 1100px) {
   .list-btn { display: inline-flex; }
   .d-actions { gap: 0; } /* "Lista" + 4 actions fit the 360px card */
+  .d-actions [data-act="close"] { margin-left: 6px; } /* the two filled buttons must not touch */
   .d-actions .icon-btn:is([data-act="prev"], [data-act="next"]) { width: 32px; }
   .d-actions [data-act="copy"] { display: none; } /* room for "Lista"; the address bar has the link */
   #panel { transition: opacity .2s, transform .28s var(--ease); }
@@ -389,7 +390,7 @@ button.shield:hover { transform: translateY(-1px); }
   .exam-btn { height: 44px; }
   .list-btn { width: 44px; height: 44px; padding: 0; justify-content: center; font-size: 0; }
   .list-btn .ic { width: 22px; height: 22px; }
-  .d-actions .icon-btn:is([data-act="prev"], [data-act="next"]) { width: 40px; } /* 40×44 keeps the row inside 375px */
+  .d-actions .icon-btn:is([data-act="prev"], [data-act="next"]) { width: 37px; } /* 37×44 keeps the row and the 6px gap inside 375px */
   .road-item { min-height: 52px; }
   .icon-btn { width: 44px; height: 44px; }
   #controls button { width: 44px; height: 44px; }
