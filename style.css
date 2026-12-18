@@ -178,17 +178,15 @@ body.exam:not(.exam-done) .leaflet-tooltip.tip, body.exam .exam-btn { display: n
 .exam-q .shield { font-size: 16px; vertical-align: 2px; }
 .exam-hint { margin: 0; color: var(--muted); }
 .exam-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.exam-opts[hidden] { display: none; }
 .exam-opt { position: relative; display: grid; place-items: center; height: 52px; font-weight: 600; color: var(--ink-2); border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); transition: border-color .15s, background .15s; }
 .exam-opt:hover:not(:disabled) { border-color: var(--muted); }
 .exam-opt:disabled { cursor: default; opacity: .55; }
-.exam-opt.right { opacity: 1; border: 2px solid var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
-.exam-opt.wrong { opacity: 1; border: 2px solid var(--ko); background: color-mix(in srgb, var(--ko) 14%, transparent); }
 .exam-opt .shield { font-size: 15px; }
 .exam-opt .key { position: absolute; top: 5px; left: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
-.exam-opt .mark { position: absolute; top: 5px; right: 7px; }
-.exam-opt .mark .ic, .exam-review .ic { width: 16px; height: 16px; }
-.exam-opt.right .mark, .exam-review .ok .mark { color: var(--ok); }
-.exam-opt.wrong .mark, .exam-review .ko .mark { color: var(--ko); }
+.exam-review .ic { width: 16px; height: 16px; }
+.exam-review .ok .mark { color: var(--ok); }
+.exam-review .ko .mark { color: var(--ko); }
 .shield.neutral { background: var(--surface-3); color: var(--ink); border-color: var(--line); box-shadow: none; }
 .exam-review { display: grid; gap: 6px; margin: 14px 0 12px; padding: 0; list-style: none; }
 .exam-review li { display: grid; grid-template-columns: 18px auto 1fr; gap: 8px; align-items: center; font-size: 13px; color: var(--ink-2); }
@@ -197,7 +195,16 @@ body.exam:not(.exam-done) .leaflet-tooltip.tip, body.exam .exam-btn { display: n
 .exam-fb { color: var(--ink-2); }
 .exam-fb.ok .verdict { color: var(--ok); }
 .exam-fb.ko .verdict { color: var(--ko); }
-.exam-fb .fb-name { color: var(--muted); }
+.exam-fb .verdict { display: block; margin-bottom: 8px; font: 700 15px/1.2 var(--font-head); }
+.fb-roads { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.fb-road { display: grid; grid-template-columns: 16px auto 1fr; gap: 10px; align-items: center; padding: 8px 12px 8px 10px;
+  border: 1px solid; border-radius: 10px; font-size: 13.5px; line-height: 1.3; color: var(--ink); }
+.fb-road.ok { border-color: color-mix(in srgb, var(--ok) 55%, transparent); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.fb-road.ko { border-color: color-mix(in srgb, var(--ko) 55%, transparent); background: color-mix(in srgb, var(--ko) 12%, transparent); }
+.fb-road .mark { display: grid; }
+.fb-road .mark .ic { width: 16px; height: 16px; }
+.fb-road.ok .mark { color: var(--ok); } .fb-road.ko .mark { color: var(--ko); }
+.fb-road .shield { justify-self: start; }
 .exam-fb .peek { display: block; margin: 6px 0 0 -4px; padding: 4px; }
 .exam-next { width: 100%; height: 46px; margin-top: 14px; border: 0; border-radius: 12px; background: var(--ink); color: var(--surface-solid); font-weight: 600; }
 .exam-next:hover { filter: brightness(1.08); }

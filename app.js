@@ -856,7 +856,7 @@ function examShow() {
     <div class="exam-bar" aria-hidden="true"><span style="width:${(100 * exam.i) / exam.n}%"></span></div>
     <h2 class="exam-q" tabindex="-1">${prompt}</h2>
     ${q.kind === "find" ? `<p class="exam-hint">Haz clic o toca la carretera en el mapa.<span class="sr-only"> Con teclado: pulsa del 1 al 4 para marcar una de las carreteras numeradas en el mapa e Intro para confirmar.</span></p>` : `<div class="exam-opts">${opts}</div>`}
-    <p class="exam-fb" role="status"></p>
+    <div class="exam-fb" role="status"></div>
     <button class="exam-next" data-act="confirm" hidden>Confirmar</button>
     <button class="exam-next" data-act="next" hidden>${exam.i + 1 < exam.n ? "Siguiente pregunta" : "Ver resultado"}</button>`;
   if (q.kind === "find" && lastInput === "key") showCands(q);
@@ -903,21 +903,17 @@ function examPick(ref) {
   exam.log.push({ ...q, pick: ref, ok });
   if (ok) { exam.score++; missed.delete(q.ref); } else missed.add(q.ref);
   saveMissed();
-  examEl.querySelectorAll("[data-pick]").forEach((b) => {
-    b.disabled = true;
-    b.innerHTML = shield(byRef[b.dataset.pick]);
-    b.classList.toggle("right", b.dataset.pick === q.ref);
-    b.classList.toggle("wrong", b.dataset.pick === ref && !ok);
-    if (b.dataset.pick === ref && !ok) b.insertAdjacentHTML("beforeend", `<span class="mark">${icon("x")}</span>`);
-    if (b.dataset.pick === q.ref) b.insertAdjacentHTML("beforeend", `<span class="mark">${icon("check")}</span>`);
-  });
+  // the feedback rows below take the options' place: same ✕/✓ and badges, plus the names
+  const opts = examEl.querySelector(".exam-opts");
+  if (opts) opts.hidden = true;
   examEl.querySelector(".exam-q .shield.neutral")?.classList.replace("neutral", r.cls);
   const fb = examEl.querySelector(".exam-fb");
   fb.className = `exam-fb ${ok ? "ok" : "ko"}`;
-  // the right road is already marked (green option, or the question's own badge for "find"): just the verdict and its
-  // name; "join" questions are built from the name, so it would only repeat them
-  fb.innerHTML = `<b class="verdict">${ok ? "¡Correcto!" : "No."}</b>${ok ? "" : `<span class="sr-only"> Es la ${esc(q.ref)}.</span>`}`
-    + (q.kind !== "join" ? ` <span class="fb-name">${esc(title(r.name))}</span>` : "")
+  // the verdict, then the pick (✕) above the right road (✓), each with its badge and full name
+  const row = (x, good, label) => `<li class="fb-road ${good ? "ok" : "ko"}"><span class="mark">${icon(good ? "check" : "x")}</span>`
+    + `${shield(x)}<span class="nm"><span class="sr-only">${label}: </span>${esc(title(x.name))}</span></li>`;
+  fb.innerHTML = (ok ? `<b class="verdict">¡Correcto!</b>` : `<span class="sr-only">Incorrecto.</span>`) + `<ul class="fb-roads">`
+    + (!ok && byRef[ref] ? row(byRef[ref], false, "Tu respuesta") : "") + row(r, true, "Respuesta correcta") + "</ul>"
     + (!ok && byRef[ref] ? `<button class="text-btn peek" data-act="peek" data-ref="${ref}" aria-pressed="false">Ver dónde está la ${esc(ref)}</button>` : "");
   examEl.querySelector(".exam-score-now").textContent = `${exam.score} ${plural(exam.score, "acierto", "aciertos")}`;
   // one road on the map at a time: the answer; "Ver dónde está…" swaps to the wrong pick and back
