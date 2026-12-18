@@ -1,4 +1,4 @@
-/* Navarra roads study map. Data: window.NAVARRA from data/navarra.js (built by scripts/build_data.py). */
+/* Carreteras de Navarra. Data: window.NAVARRA from data/navarra.js (built by scripts/build_data.py). */
 const { roads, towns, boundary, sources } = window.NAVARRA;
 const CLASS = {
   AP: ["Autopista", "Autopista"], A: ["Autovía", "Autovía"], VD: ["Vía desdoblada", "Desdoblada"],

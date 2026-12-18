@@ -1,4 +1,4 @@
-# Navarra roads — study map
+# Carreteras de Navarra
 
 Interactive map of every Navarra road with a 1–3 digit number (A-1, AP-15, N-121-A, NA-132, PA-30 …).
 
