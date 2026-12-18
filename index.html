@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Carreteras de Navarra — mapa de estudio</title>
+  <script>/* tema antes del primer pintado: oscuro por defecto, o el que eligió el usuario */
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="map" aria-label="Mapa de Navarra"></main>
+
+  <aside id="panel" class="glass" aria-label="Lista de carreteras">
+    <header class="brand">
+      <span class="logo" aria-hidden="true" data-icon="route"></span>
+      <div>
+        <h1>Carreteras de Navarra</h1>
+        <p><span id="count"></span> carreteras · <span id="totalkm"></span> km · Catálogo 2023</p>
+      </div>
+    </header>
+    <label class="search">
+      <span data-icon="search" aria-hidden="true"></span>
+      <input id="search" type="search" placeholder="Carretera, nombre o localidad" autocomplete="off" aria-label="Buscar carreteras por número, nombre o localidad">
+      <kbd aria-hidden="true">/</kbd>
+    </label>
+    <div id="filters" role="group" aria-label="Mostrar tipos de carretera"></div>
+    <nav id="list" aria-label="Carreteras"></nav>
+  </aside>
+
+  <section id="details" class="glass" hidden aria-live="polite" aria-label="Ficha de la carretera"></section>
+
+  <div id="controls" class="glass" role="toolbar" aria-label="Controles del mapa">
+    <button data-act="zoomin" aria-label="Acercar" title="Acercar"><span data-icon="plus"></span></button>
+    <button data-act="zoomout" aria-label="Alejar" title="Alejar"><span data-icon="minus"></span></button>
+    <button data-act="fit" aria-label="Ver toda Navarra" title="Ver toda Navarra"><span data-icon="fit"></span></button>
+    <hr>
+    <button data-act="labels" aria-pressed="true" aria-label="Nombres de localidades y carreteras" title="Etiquetas"><span data-icon="tag"></span></button>
+    <button data-act="sat" aria-pressed="false" aria-label="Imagen de satélite" title="Satélite"><span data-icon="globe"></span></button>
+    <button data-act="theme" aria-label="Cambiar modo oscuro" title="Oscuro / claro"><span data-icon="moon"></span></button>
+  </div>
+  <div id="toast" role="status"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="data/navarra.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
