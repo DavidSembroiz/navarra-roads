@@ -22,11 +22,9 @@
     <button class="sheet-handle" data-act="sheet" aria-expanded="true" aria-label="Reducir lista"></button>
     <header class="brand">
       <span class="logo" aria-hidden="true" data-icon="route"></span>
-      <div>
-        <h1>Carreteras de Navarra</h1>
-        <p><span id="count"></span> carreteras · <span id="totalkm"></span> km · Catálogo 2023</p>
-      </div>
-      <button id="exam-btn" class="exam-btn" aria-label="Examen: pon a prueba lo que sabes" title="Examen"><span data-icon="quiz"></span></button>
+      <h1>Carreteras de Navarra</h1>
+      <button id="exam-btn" class="exam-btn" title="Pon a prueba lo que sabes: 10 preguntas"><span data-icon="quiz"></span>Examen</button>
+      <p><span id="count"></span> carreteras · <span id="totalkm"></span> km · Catálogo 2023</p>
     </header>
     <section id="exam" class="exam" hidden aria-label="Examen"></section>
     <div class="search-row">
@@ -51,6 +49,7 @@
     <button data-act="sat" aria-pressed="false" aria-label="Imagen de satélite" title="Satélite"><span data-icon="globe"></span></button>
     <button data-act="theme" aria-label="Cambiar a modo claro" title="Cambiar a modo claro"><span data-icon="moon"></span></button>
   </div>
+  <dialog id="help" class="help" aria-labelledby="help-title"></dialog>
   <div id="toast" aria-hidden="true"></div>
   <div id="sr" class="sr-only" role="status" aria-live="polite"></div>
 

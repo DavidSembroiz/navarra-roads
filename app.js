@@ -6,13 +6,14 @@ if (!window.L || !window.NAVARRA) {
   throw new Error("Leaflet or data/navarra.js failed to load");
 }
 const { roads, towns, boundary, sources } = window.NAVARRA;
+for (const r of roads) for (const t of r.towns) if (t.near != null && t.near < 0.05) delete t.near;
 const CLASS = {
   AP: { name: "Autopista", short: "Autopista", desc: "Vía de gran capacidad con calzadas separadas y accesos limitados; puede ser de peaje." },
   A: { name: "Autovía", short: "Autovía", desc: "Vía de gran capacidad con calzadas separadas, sin peaje." },
   VD: { name: "Vía desdoblada", short: "Desdoblada", desc: "Carretera convencional desdoblada en dos calzadas." },
-  CAP: { name: "Carretera de altas prestaciones", short: "Altas prestaciones", desc: "Carretera convencional de altas prestaciones." },
-  IG: { name: "Interés general", short: "General", desc: "Red de interés general de Navarra: los ejes principales." },
-  ICF: { name: "Interés de la Comunidad Foral", short: "Foral", desc: "Red de interés de la Comunidad Foral: conecta comarcas y localidades." },
+  CAP: { name: "Carretera de altas prestaciones", short: "Altas prest.", desc: "Carretera convencional de altas prestaciones." },
+  IG: { name: "Interés general", short: "Int. general", desc: "Red de interés general de Navarra: los ejes principales." },
+  ICF: { name: "Interés de la Comunidad Foral", short: "Int. foral", desc: "Red de interés de la Comunidad Foral: conecta comarcas y localidades." },
 };
 const TERMS = [
   ["PK", "Punto kilométrico: distancia en km desde el origen de la carretera, señalizada con hitos kilométricos."],
@@ -51,6 +52,7 @@ const ICONS = {
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
+  crosshair: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   focus: '<circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2m10 0h2a2 2 0 0 1 2 2v2m0 10v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   prev: '<path d="m15 18-6-6 6-6"/>',
@@ -143,9 +145,10 @@ let base = null, satellite = false;
 map.createPane("halo").style.zIndex = 390;
 map.createPane("towns").style.zIndex = 610;
 map.createPane("shields").style.zIndex = 620;
+map.createPane("pklabels").style.zIndex = 615;
 // Map labels repeat what the list says; keep them out of the screen-reader flow.
-["towns", "shields", "tooltipPane", "markerPane"].forEach((p) => map.getPane(p).setAttribute("aria-hidden", "true"));
-const roadRenderer = L.canvas({ tolerance: 7 });
+["towns", "shields", "pklabels", "tooltipPane", "markerPane"].forEach((p) => map.getPane(p).setAttribute("aria-hidden", "true"));
+const roadRenderer = L.canvas({ tolerance: matchMedia("(pointer: coarse)").matches ? 14 : 7 });
 const haloRenderer = L.canvas({ pane: "halo" });
 // While zooming, Leaflet stretches the last canvas frame; the thick halo then smears off the road. Hide it until redrawn.
 map.on("zoomstart", () => map.getPane("halo").classList.add("moving"));
@@ -172,6 +175,7 @@ const pkLayer = L.layerGroup().addTo(map);
 const searchLayer = L.layerGroup().addTo(map);
 const shieldLayer = L.layerGroup().addTo(map);
 const townLayer = L.layerGroup().addTo(map);
+const pkLabelLayer = L.layerGroup().addTo(map);
 let hoverRef = null, selectedRef = null, labelsOn = true, searchHits = null, exam = null;
 const hiddenCls = new Set();
 
@@ -181,7 +185,7 @@ for (const r of roads) {
     .bindTooltip(tipHtml(r), { sticky: true, className: "tip", direction: "top", offset: [0, -12] })
     .on("mouseover", () => setHover(r.ref))
     .on("mouseout", () => setHover(null))
-    .on("click", () => (exam ? examPick(r.ref) : select(r.ref)));
+    .on("click", () => (exam ? examMapClick(r.ref) : select(r.ref)));
   r.shields = r.labels.map((ll) => L.marker(ll, {
     pane: "shields", keyboard: false,
     icon: L.divIcon({ className: "road-label", html: shield(r), iconSize: [0, 0] }),
@@ -190,8 +194,13 @@ for (const r of roads) {
   r.shields.forEach((m, i) => (m.minZoom = i ? 10 : r.km < 5 ? 10.5 : 7));
 }
 
-// A road is "lit" when it is hovered/selected, or (with nothing focused) when it matches the search.
-const lit = (r) => (hoverRef || selectedRef ? r.ref === hoverRef || r.ref === selectedRef : !searchHits || searchHits.has(r.ref));
+// Hovered/selected roads are full strength; search hits stay half-lit even while a road is open.
+function strength(r) {
+  if (r.ref === hoverRef || r.ref === selectedRef) return 1;
+  const hit = !searchHits || searchHits.has(r.ref);
+  return hoverRef || selectedRef ? (searchHits && hit ? 0.55 : 0.22) : hit ? 1 : 0.22;
+}
+const lit = (r) => strength(r) > 0.5;
 function applyStyles() {
   const dim = !!(hoverRef || selectedRef || searchHits);
   halo.clearLayers();
@@ -199,7 +208,9 @@ function applyStyles() {
     const visible = !hiddenCls.has(r.cls) || r.ref === selectedRef;
     if (visible !== map.hasLayer(r.layer)) visible ? r.layer.addTo(map) : r.layer.remove();
     const on = r.ref === hoverRef || r.ref === selectedRef;
-    r.layer.setStyle({ color: color(r.cls), opacity: lit(r) ? 1 : 0.22, weight: WEIGHT[r.cls] + (on ? 2.5 : 0) });
+    // an unanswered "which road is this?" shows its line without the type colour
+    const hideType = exam && !exam.done && r.ref === selectedRef;
+    r.layer.setStyle({ color: hideType ? css("--ink-2") : color(r.cls), opacity: strength(r), weight: WEIGHT[r.cls] + (on ? 2.5 : 0) });
     if (on && visible) {
       L.polyline(r.lines, { color: css(r.ref === selectedRef ? "--halo-sel" : "--halo-hover"), weight: WEIGHT[r.cls] + 11, opacity: 0.9,
         renderer: haloRenderer, interactive: false, lineCap: "round", lineJoin: "round" }).addTo(halo);
@@ -220,12 +231,19 @@ const townMinZoom = (pop) => (pop >= 20000 ? 7 : pop >= 5000 ? 8.5 : pop >= 1500
 const townMarkers = towns.map(([name, lat, lon, pop]) => Object.assign(L.marker([lat, lon], {
   pane: "towns", interactive: false, keyboard: false,
   icon: L.divIcon({ className: `town-label${pop >= 5000 ? " big" : ""}`, html: `<span>${esc(name)}</span>`, iconSize: [0, 0] }),
-}), { minZoom: townMinZoom(pop), w: name.length * (pop >= 5000 ? 7.6 : 6.3) + 8, h: pop >= 5000 ? 19 : 17 }));
+}), { name, pop, minZoom: townMinZoom(pop), w: name.length * (pop >= 5000 ? 7.6 : 6.3) + 8, h: pop >= 5000 ? 19 : 17 }));
+const townIndex = new Map();
+for (const m of townMarkers) townIndex.set(m.name, [...(townIndex.get(m.name) || []), m]);
+// The map labels of a road's own towns (same name, a few km at most from the listed point).
+const roadTownMarkers = (r) => (r.townMarkers ||= r.towns.map((t) => (townIndex.get(t.name) || [])
+  .find((m) => t.lat == null || (Math.abs(m.getLatLng().lat - t.lat) < 0.05 && Math.abs(m.getLatLng().lng - t.lon) < 0.05))).filter(Boolean));
 const byPriority = [...roads].sort((a, b) => ORDER.indexOf(a.cls) - ORDER.indexOf(b.cls) || b.km - a.km);
+// Placement order (first wins a spot): open road and its towns and PK labels, big towns, road numbers by class, other towns.
 function refreshLabels() {
   const z = map.getZoom();
   shieldLayer.clearLayers();
   townLayer.clearLayers();
+  pkLabelLayer.clearLayers();
   if (labelsOn) {
     const boxes = [];
     const fits = (x0, y0, x1, y1) => {
@@ -233,28 +251,44 @@ function refreshLabels() {
       boxes.push([x0, y0, x1, y1]);
       return true;
     };
-    const sel = byRef[selectedRef];
-    for (const r of sel ? [sel, ...byPriority.filter((x) => x !== sel)] : byPriority) {
-      if ((hiddenCls.has(r.cls) && r !== sel) || exam) continue;
+    const placeShields = (r) => {
       const w = r.ref.length * 7.4 + 18;
       for (const m of r.shields) {
         if (z < m.minZoom) continue;
         const p = map.project(m.getLatLng(), z);
         if (fits(p.x - w / 2 - 2, p.y - 11, p.x + w / 2 + 2, p.y + 11)) shieldLayer.addLayer(m);
       }
-    }
-    for (const m of townMarkers) {
-      if (z < m.minZoom) continue;
+    };
+    const placeTown = (m, force = false) => {
+      if ((!force && z < m.minZoom) || townLayer.hasLayer(m)) return;
       const p = map.project(m.getLatLng(), z);
       if (fits(p.x - m.w / 2, p.y - 4, p.x + m.w / 2, p.y + m.h)) townLayer.addLayer(m);
+    };
+    const sel = exam ? null : byRef[selectedRef]; // in the exam the open road is the answer: no hints
+    if (sel) {
+      placeShields(sel);
+      for (const m of roadTownMarkers(sel)) placeTown(m, z >= 9);
+      const every = z < 11 ? 10 : 5;
+      for (const [pk, lat, lon] of sel.pks) {
+        if (pk % every) continue;
+        const p = map.project([lat, lon], z), w = String(pk).length * 7 + 28;
+        if (fits(p.x + 5, p.y - 9, p.x + 5 + w, p.y + 9)) pkLabelLayer.addLayer(L.marker([lat, lon], { pane: "pklabels", interactive: false, keyboard: false,
+          icon: L.divIcon({ className: "pk-label", html: `<span>PK ${pk}</span>`, iconSize: [0, 0] }) }));
+      }
     }
+    for (const m of townMarkers) if (m.pop >= 20000) placeTown(m); // the capital and big towns before road numbers
+    let regional = false;
+    if (!exam) for (const r of byPriority) {
+      if (r.cls === "ICF" && !regional) { regional = true; for (const m of townMarkers) if (m.pop >= 5000) placeTown(m); } // county towns before foral numbers
+      if (r === sel || hiddenCls.has(r.cls)) continue;
+      if (mobile() && z < 9 && r.cls === "ICF") continue; // phones: main network first, foral numbers from zoom 9
+      placeShields(r);
+    }
+    for (const m of townMarkers) placeTown(m);
   }
   applyStyles();
 }
-map.on("zoomend", () => {
-  refreshLabels();
-  if (selectedRef && !exam) drawPks(byRef[selectedRef]);
-});
+map.on("zoomend", refreshLabels);
 
 // ---------- Theme, basemap, controls ----------
 function applyTheme() {
@@ -299,9 +333,11 @@ document.getElementById("count").textContent = roads.length;
 document.getElementById("totalkm").textContent = fmt(roads.reduce((s, r) => s + r.km, 0));
 
 filters.innerHTML = ORDER.map((c) => `<button class="chip" data-cls="${c}" aria-pressed="true" aria-label="${CLASS[c].name}" title="${CLASS[c].name}: mostrar u ocultar">
-  <i style="background:var(--c-${c})"></i>${CLASS[c].short}</button>`).join("");
+  <i style="background:var(--c-${c})"></i>${CLASS[c].short}</button>`).join("")
+  + `<button class="chip help-chip" data-act="help" aria-label="Glosario y atajos de teclado" title="Glosario y atajos (?)">?</button>`;
 const syncChips = () => filters.querySelectorAll(".chip").forEach((b) => b.setAttribute("aria-pressed", !hiddenCls.has(b.dataset.cls)));
 filters.addEventListener("click", (e) => {
+  if (e.target.closest('[data-act="help"]')) return openHelp();
   const b = e.target.closest(".chip");
   if (!b) return;
   hiddenCls.has(b.dataset.cls) ? hiddenCls.delete(b.dataset.cls) : hiddenCls.add(b.dataset.cls);
@@ -310,16 +346,26 @@ filters.addEventListener("click", (e) => {
   refreshLabels();
 });
 
-const glossary = (open = false) => `<details class="gloss"${open ? " open" : ""}><summary>¿Qué significan los colores, PK, travesía e IMD?</summary>
-  <dl>${ORDER.map((c) => `<dt><i style="background:var(--c-${c})"></i>${CLASS[c].name}</dt><dd>${CLASS[c].desc}</dd>`).join("")}
-  ${TERMS.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></details>`;
+// Glossary and shortcuts in one dialog: the "?" chip, the "?" key, or the links in the list and the card.
+const help = document.getElementById("help");
+const KEYS = [["/", "Buscar"], ["↓ ↑", "Recorrer los resultados"], ["Intro", "Abrir la carretera"], ["J / K", "Carretera siguiente / anterior"],
+  ["Esc", "Borrar la búsqueda o cerrar la ficha"], ["1–4", "Responder en el examen"], ["?", "Esta ayuda"]];
+help.innerHTML = `<div class="help-head"><h2 id="help-title">Glosario y atajos</h2>
+  <button class="icon-btn" data-act="close-help" aria-label="Cerrar">${icon("x")}</button></div>
+  <h3 class="sec-h">Tipos de carretera</h3>
+  <dl class="gloss">${ORDER.map((c) => `<dt><i style="background:var(--c-${c})"></i>${CLASS[c].name}</dt><dd>${CLASS[c].desc}</dd>`).join("")}</dl>
+  <h3 class="sec-h">Términos</h3>
+  <dl class="gloss">${TERMS.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+  <h3 class="sec-h">Teclado</h3>
+  <dl class="keys">${KEYS.map(([k, v]) => `<dt><kbd>${k}</kbd></dt><dd>${v}</dd>`).join("")}</dl>`;
+function openHelp() { help.showModal(); }
+help.addEventListener("click", (e) => { if (e.target === help || e.target.closest('[data-act="close-help"]')) help.close(); });
 
 function matches(r, q, qRef) {
   if (fold(r.ref).replace(/-/g, "").includes(qRef) || fold(title(r.name)).includes(q)) return { hit: true };
   const town = r.towns.find((t) => fold(t.name).includes(q));
   return town ? { town } : null;
 }
-let kbdIndex = -1; // row picked with the arrow keys from the search box
 function renderList() {
   const q = fold(search.value.trim());
   const qRef = q.replace(/[\s-]/g, "");
@@ -327,6 +373,7 @@ function renderList() {
   let hiddenHits = 0;
   searchHits = q ? new Set() : null;
   searchLayer.clearLayers();
+  const ringed = new Set();
   for (const r of sorted) {
     const m = q ? matches(r, q, qRef) : { hit: true };
     if (!m) continue;
@@ -335,7 +382,12 @@ function renderList() {
     let via = "";
     if (m.town) {
       via = `por ${m.town.name}${m.town.pk != null ? ` · PK ${fmt(m.town.pk, 0)}` : ""}`;
-      if (m.town.lat != null) L.circleMarker([m.town.lat, m.town.lon], { radius: 8, color: css("--ring"), weight: 2.5, fillOpacity: 0.15, interactive: false, renderer: markRenderer }).addTo(searchLayer);
+      const key = `${m.town.name}|${m.town.lat}`;
+      if (m.town.lat != null && !ringed.has(key)) {
+        ringed.add(key);
+        L.circleMarker([m.town.lat, m.town.lon], { radius: 8, color: css("--ring"), weight: 2.5, fillOpacity: 0.15, interactive: false, renderer: markRenderer })
+          .bindTooltip(esc(m.town.name), { permanent: true, direction: "right", className: "pk-tip hit-tip", offset: [8, 0] }).addTo(searchLayer);
+      }
     }
     (groups[r.cls] ||= []).push(`<button class="road-item${hiddenCls.has(r.cls) ? " filtered" : ""}" id="row-${r.ref}" data-ref="${r.ref}" style="--accent:var(--c-${r.cls})">${shield(r)}
       <span class="nm">${esc(title(r.name))}${via ? `<span class="via">${esc(via)}</span>` : ""}</span>
@@ -349,51 +401,70 @@ function renderList() {
       : `<div class="empty"><p>Ninguna carretera coincide con «${esc(search.value.trim())}».</p>
           <p class="hint">Prueba con un número (132), un nombre o una localidad. Solo se incluyen carreteras de 1 a 3 cifras.</p>
           <button class="text-btn" data-act="clear">Borrar búsqueda</button></div>`;
-  } else if (hiddenHits && q) {
+  } else if (q) {
+    html = `<button class="text-btn fit-hits" data-act="fithits">Ver ${searchHits.size === 1 ? "el resultado" : `los ${searchHits.size} resultados`} en el mapa</button>` + html;
+  }
+  if (q && searchHits.size && hiddenHits) {
     html += `<p class="more">${hiddenHits} ${plural(hiddenHits, "resultado más oculto", "resultados más ocultos")} por los filtros. ${showAll}</p>`;
   }
-  list.innerHTML = html + glossary();
-  kbdIndex = -1;
-  search.removeAttribute("aria-activedescendant");
+  list.innerHTML = html + `<button class="text-btn help-link" data-act="help">Glosario y atajos de teclado</button>`;
   applyStyles();
 }
 const rows = () => [...list.querySelectorAll(".road-item")];
-function moveKbd(step) {
-  const all = rows();
-  if (!all.length) return;
-  all[kbdIndex]?.classList.remove("kbd");
-  kbdIndex = (kbdIndex + step + all.length) % all.length;
-  const row = all[kbdIndex];
-  row.classList.add("kbd");
-  row.scrollIntoView({ block: "nearest" });
-  search.setAttribute("aria-activedescendant", row.id);
-  setHover(row.dataset.ref);
-}
+// Arrow keys move real focus: search -> rows -> back to search (screen readers announce each row).
+list.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const all = rows(), i = all.indexOf(e.target);
+  if (i < 0) return;
+  e.preventDefault();
+  (all[i + (e.key === "ArrowDown" ? 1 : -1)] || (e.key === "ArrowUp" ? search : null))?.focus();
+});
 search.addEventListener("input", renderList);
 search.addEventListener("focus", () => { if (mobile() && listSheet.px() < innerHeight * 0.4) listSheet.set(innerHeight * 0.6); });
 search.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); moveKbd(e.key === "ArrowDown" ? 1 : -1); }
-  if (e.key === "Enter") (rows()[kbdIndex] || rows()[0])?.click();
+  if (e.key === "ArrowDown") { e.preventDefault(); rows()[0]?.focus(); }
+  if (e.key === "Enter") rows()[0]?.click();
   if (e.key === "Escape" && search.value) { e.preventDefault(); e.stopPropagation(); search.value = ""; renderList(); }
 });
 list.addEventListener("click", (e) => {
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (act === "showall") { hiddenCls.clear(); syncChips(); renderList(); refreshLabels(); return; }
   if (act === "clear") { search.value = ""; renderList(); search.focus(); return; }
+  if (act === "help") return openHelp();
+  if (act === "fithits") {
+    const b = L.latLngBounds([]);
+    searchHits.forEach((ref) => b.extend(byRef[ref].layer.getBounds()));
+    if (mobile()) listSheet.set(LIST_MIN() + 60);
+    return map.flyToBounds(b, { ...pad(false), maxZoom: 12, duration: reduced ? 0 : 0.6 });
+  }
   const b = e.target.closest(".road-item");
   if (b) select(b.dataset.ref);
 });
-list.addEventListener("mouseover", (e) => { const b = e.target.closest(".road-item"); if (b) setHover(b.dataset.ref); });
-list.addEventListener("mouseleave", () => setHover(null));
-list.addEventListener("focusin", (e) => { const b = e.target.closest(".road-item"); if (b) setHover(b.dataset.ref); });
+// Hover from a mouse or visible keyboard focus only: touch taps and focus restored after closing a card must not leave a road lit.
+list.addEventListener("pointerover", (e) => { const b = e.target.closest(".road-item"); if (b && e.pointerType === "mouse") setHover(b.dataset.ref); });
+list.addEventListener("pointerleave", () => setHover(null));
+list.addEventListener("focusin", (e) => { const b = e.target.closest(".road-item"); if (b?.matches(":focus-visible")) setHover(b.dataset.ref); });
+list.addEventListener("focusout", (e) => { if (!list.contains(e.relatedTarget)) setHover(null); });
 panel.addEventListener("click", (e) => { if (e.target.closest(".sheet-handle")) listSheet.tap(); });
 
 const typing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
 document.addEventListener("keydown", (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.key === "/" && !typing()) { e.preventDefault(); search.focus(); }
-  if (e.key === "Escape") exam ? examEnd() : select(null);
-  if (selectedRef && !typing() && (e.key === "j" || e.key === "k")) step(e.key === "j" ? 1 : -1);
+  if (e.ctrlKey || e.metaKey || e.altKey || help.open) return;
+  if (exam) {
+    if (e.key === "Escape") {
+      // one Esc must not throw away a round
+      if (exam.finished || Date.now() - exam.armed < 3000) examEnd();
+      else { exam.armed = Date.now(); showToast("Pulsa Esc otra vez para salir del examen"); }
+    }
+    const opt = /^[1-4]$/.test(e.key) && !exam.done && examEl.querySelectorAll(".exam-opts:not([hidden]) [data-pick]")[e.key - 1];
+    if (opt) opt.click();
+    return;
+  }
+  if (e.key === "Escape") return select(null);
+  if (typing()) return;
+  if (e.key === "/") { e.preventDefault(); search.focus(); }
+  if (e.key === "?") { e.preventDefault(); openHelp(); }
+  if (selectedRef && (e.key === "j" || e.key === "k")) step(e.key === "j" ? 1 : -1);
 });
 
 // ---------- Details ----------
@@ -410,10 +481,9 @@ function showToast(msg) {
 function drawPks(r) {
   pkLayer.clearLayers();
   const ink = css("--ink"), paper = css("--surface-solid");
-  const every = map.getZoom() < 11 ? 10 : 5; // fewer permanent labels when zoomed out
   for (const [pk, lat, lon] of r.pks) {
     L.circleMarker([lat, lon], { radius: pk % 5 ? 2.5 : 4.5, color: ink, weight: 1.5, fillColor: paper, fillOpacity: 1, renderer: markRenderer })
-      .bindTooltip(`PK ${pk}`, { permanent: pk % every === 0, direction: "right", className: "pk-tip", offset: [5, 0] })
+      .bindTooltip(`PK ${pk}`, { direction: "right", className: "pk-tip", offset: [5, 0] })
       .addTo(pkLayer);
   }
 }
@@ -426,7 +496,9 @@ function step(d) {
 }
 
 function select(ref, { fit = true, push = true, focus = true } = {}) {
+  if (exam && ref) return; // cards would give exam answers away
   const prev = selectedRef;
+  hoverRef = null;
   const hadFocus = details.contains(document.activeElement);
   selectedRef = byRef[ref] ? ref : null;
   const url = selectedRef ? `#${selectedRef}` : location.pathname + location.search;
@@ -434,7 +506,7 @@ function select(ref, { fit = true, push = true, focus = true } = {}) {
   else history.replaceState(null, "", url);
   document.body.classList.toggle("has-details", !!selectedRef);
   panel.inert = !!selectedRef && narrow();
-  if (hiddenCls.size) renderList(); // keep a filtered-out selection visible in the list
+  if (hiddenCls.size || searchHits) renderList(); // keep a filtered-out selection visible in the list
   pkLayer.clearLayers();
   if (!selectedRef) {
     details.classList.remove("in");
@@ -459,10 +531,10 @@ function select(ref, { fit = true, push = true, focus = true } = {}) {
   sr.textContent = `Ficha de ${r.ref}: ${title(r.name)}`;
   if (focus) document.getElementById("d-title").focus({ preventScroll: true });
 }
-addEventListener("popstate", () => select(decodeURIComponent(location.hash.slice(1)), { push: false }));
+addEventListener("popstate", () => exam || select(decodeURIComponent(location.hash.slice(1)), { push: false }));
 const zoomToRoad = (r) => map.flyToBounds(r.layer.getBounds(), { ...pad(true), maxZoom: r.km < 2 ? 15 : 13, duration: reduced ? 0 : 0.7 });
 
-const pkText = (pk) => (pk == null ? "–" : fmt(pk, Number.isInteger(pk) ? 0 : 1));
+const pkText = (pk) => (pk == null ? "–" : fmt(pk, 1));
 // Nearest town to a kilometre point of the road (for section endpoints).
 function townAtPk(r, pk) {
   const own = r.towns.filter((t) => t.pk != null && t.near == null).sort((a, b) => Math.abs(a.pk - pk) - Math.abs(b.pk - pk))[0];
@@ -497,7 +569,7 @@ function renderDetails(r) {
   const endRow = (town, idx, pk, label, origen) => {
     const t = r.towns[idx], ll = pkLatLon(r, pk);
     const name = t ? townBtn(t, idx) : ll ? `<button class="town-btn" data-ll="${ll.join(",")}">${esc(town.name)}</button>` : `<b>${esc(town.name)}</b>`;
-    const sub = [`${label}: ${esc(title(origen))}`, town.km >= 0.5 && !t ? `a ${fmt(town.km, 1)} km` : "", t ? meta(t) : ""].filter(Boolean).join(" · ");
+    const sub = [`${label}: ${esc(title(origen))}`, town.km >= 0.5 ? `centro a ${fmt(town.km, 1)} km` : "", t ? meta(t) : ""].filter(Boolean).join(" · ");
     return `<li class="stop end-pt${t?.trav ? " trav" : ""}"><span class="pk">${pkText(pk)}</span><span class="node"></span>
       <div class="what">${name}${t ? badge(t) : ""}<small>${sub}</small></div></li>`;
   };
@@ -517,12 +589,12 @@ function renderDetails(r) {
   }).join("");
 
   const nameHasEnds = [r.startTown, r.endTown].every((t) => fold(r.name).includes(fold(t.name.split(" / ")[0])));
-  const end = (t, label, pk) => `<div class="end"><span>${label} · PK ${pkText(pk)}</span><b>${esc(t.name)}</b>${t.km >= 0.5 ? `<small>a ${fmt(t.km, 1)} km</small>` : ""}</div>`;
+  const end = (t, label, pk) => `<div class="end"><span>${label} · PK ${pkText(pk)}</span><b>${esc(t.name)}</b>${t.km >= 0.5 ? `<small>centro a ${fmt(t.km, 1)} km</small>` : ""}</div>`;
   const imd = r.imd;
   const pct = (v) => (100 * v) / imd.max;
   const kpis = [`<div class="kpi"><b>${fmt(r.km, 1)} <small>km</small></b><span>Longitud en Navarra</span></div>`];
   if (r.towns.length) {
-    kpis.push(inN ? `<div class="kpi"><b>${inN}</b><span>${plural(inN, "Localidad atravesada", "Localidades atravesadas")}${travN ? ` · ${travN} ${plural(travN, "travesía", "travesías")}` : ""}${nearN ? ` · ${nearN} cerca` : ""}</span></div>`
+    kpis.push(inN ? `<div class="kpi"><b>${inN}</b><span>${plural(inN, "Localidad atravesada", "Localidades atravesadas")}</span></div>`
       : `<div class="kpi"><b>${nearN}</b><span>${plural(nearN, "Localidad cerca", "Localidades cerca")} de la carretera</span></div>`);
   }
   if (imd) kpis.push(`<div class="kpi"><b>${fmt(imd.avg)}</b><span>Vehículos al día (${abbr("IMD")})</span></div>`);
@@ -530,11 +602,11 @@ function renderDetails(r) {
   return `
     <header class="d-head">
       <button class="sheet-handle" data-act="sheet" aria-expanded="false" aria-label="Ampliar ficha"></button>
-      <div class="d-top">${shield(r)}
+      <div class="d-top"><button class="list-btn" data-act="list" aria-label="Volver a la lista sin cerrar la carretera"><span data-icon="prev"></span>Lista</button>${shield(r)}
         <div class="d-actions">
           <button class="icon-btn" data-act="prev" aria-label="Carretera anterior" title="Carretera anterior (K)"><span data-icon="prev"></span></button>
           <button class="icon-btn" data-act="next" aria-label="Carretera siguiente" title="Carretera siguiente (J)"><span data-icon="next"></span></button>
-          <button class="icon-btn" data-act="zoom" aria-label="Encuadrar carretera" title="Encuadrar carretera"><span data-icon="focus"></span></button>
+          <button class="icon-btn" data-act="zoom" aria-label="Encuadrar la carretera en el mapa" title="Encuadrar en el mapa"><span data-icon="crosshair"></span></button>
           <button class="icon-btn" data-act="copy" aria-label="Copiar enlace a esta carretera" title="Copiar enlace"><span data-icon="link"></span></button>
           <button class="icon-btn" data-act="close" aria-label="Cerrar ficha" title="Cerrar (Esc)"><span data-icon="x"></span></button>
         </div>
@@ -548,16 +620,16 @@ function renderDetails(r) {
         : `${end(r.startTown, "Inicio", first.pkIni)}<span class="arrow">${icon("arrow")}</span>${end(r.endTown, "Fin", last.pkFin)}`}</div>
       ${nameHasEnds || same ? "" : `<p class="note">Inicio y fin son las localidades más cercanas a los PK oficiales en Navarra; el nombre recoge el itinerario completo.</p>`}
       <div class="kpis">${kpis.join("")}</div>
-      <div class="sub-pk">${abbr("PK")} ${fmt(first.pkIni, 2)} ${icon("arrow")} ${fmt(last.pkFin, 2)}</div>
+      <div class="sub-pk">${abbr("PK")} ${pkText(first.pkIni)} ${icon("arrow")} ${pkText(last.pkFin)}</div>
       ${r.inCatalog ? "" : `<p class="note warn">Carretera del Estado, no incluida en el catálogo foral de Navarra. Datos de IDENA.</p>`}
 
-      <h3 class="sec-h">Recorrido <em>Selecciona una localidad para acercar el mapa</em></h3>
+      <h3 class="sec-h">Recorrido <em>${[travN && `${travN} ${plural(travN, "travesía", "travesías")}`, nearN && `${nearN} cerca`].filter(Boolean).join(" · ")}</em></h3>
       <ol class="timeline">
         ${endRow(r.startTown, si, first.pkIni, "Inicio", first.origen)}
         ${stops}
         ${same ? "" : endRow(r.endTown, ei, last.pkFin, "Fin", last.final)}
       </ol>
-      ${kinds ? `<div class="legend-line">${kinds}</div>` : ""}
+      <div class="legend-line">${kinds}<span class="hint">Toca una localidad para verla en el mapa</span></div>
 
       ${r.tramos.length > 1 ? `<h3 class="sec-h">Tramos <em>${r.tramos.length}</em></h3>${tramos}
         <p class="note">Los saltos entre tramos son trozos fuera de Navarra o compartidos con otra carretera.</p>` : ""}
@@ -572,7 +644,7 @@ function renderDetails(r) {
           <div class="range-l"><span>${fmt(imd.heavyPct, 1)} % vehículos pesados</span></div>
           <p class="note">Tramo con más tráfico: ${esc(imd.busiest)}</p>
         </div>` : ""}
-      ${glossary()}
+      <button class="text-btn help-link" data-act="help">Glosario y atajos de teclado</button>
       <p class="sources">Fuentes: ${sources.map(esc).join(" · ")}</p>
     </div>`;
 }
@@ -580,6 +652,15 @@ details.addEventListener("click", (e) => {
   const act = e.target.closest("[data-act]")?.dataset.act;
   const r = byRef[selectedRef];
   if (act === "close") return select(null);
+  if (act === "help") return openHelp();
+  if (act === "list") {
+    // back to the list; the road stays lit and opens again from its row
+    details.classList.remove("in");
+    details.hidden = true;
+    document.body.classList.remove("has-details");
+    panel.inert = false;
+    return (document.getElementById(`row-${selectedRef}`) || search).focus();
+  }
   if (act === "sheet") return cardSheet.tap();
   if (act === "prev" || act === "next") return step(act === "next" ? 1 : -1);
   if (act === "zoom") return zoomToRoad(r);
@@ -589,34 +670,52 @@ details.addEventListener("click", (e) => {
   const town = e.target.closest("[data-town]");
   const t = town && r.towns[town.dataset.town];
   const ll = t ? [t.lat, t.lon] : e.target.closest("[data-ll]")?.dataset.ll.split(",").map(Number);
-  if (ll) map.flyTo(ll, 14, { duration: reduced ? 0 : 0.6 });
+  if (!ll) return;
+  if (mobile() && cardSheet.px() > innerHeight * 0.6) cardSheet.set(innerHeight * 0.5);
+  map.flyTo(ll, 14, { duration: reduced ? 0 : 0.6 });
 });
 
 // ---------- Exam: find a road, name the lit road, which road joins two towns ----------
 const examEl = document.getElementById("exam");
 const examBtn = document.getElementById("exam-btn");
 const ROUND = 10;
+// Roads missed in earlier rounds come first in the next ones, until answered right.
+const missed = new Set((() => { try { return JSON.parse(localStorage.getItem("missed")) || []; } catch { return []; } })().filter((ref) => byRef[ref]));
+const saveMissed = () => localStorage.setItem("missed", JSON.stringify([...missed]));
 const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const pairKey = (r) => [r.startTown.name, r.endTown.name].sort().join("|");
-function makeQuestion(r, pool) {
+// The two towns of the official route name ("Estella-Lizarra - Tafalla - Sangüesa / Zangoza"); null for names that are not routes.
+function routeEnds(r) {
+  const parts = title(r.name).split(/\s+-\s+/).map((x) => x.replace(/\s*\(.*?\)/g, "").trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+  const ends = [parts[0], parts[parts.length - 1]];
+  return ends[0] === ends[1] || ends.some((x) => /^[A-Z]{1,2}-\d/.test(x)) ? null : ends;
+}
+const pairKey = (r) => routeEnds(r)?.slice().sort().join("|");
+console.assert(routeEnds(byRef["NA-132"])?.[0] === "Estella-Lizarra" && !routeEnds(byRef["AP-15"]) && !routeEnds(byRef["PA-34"]), "routeEnds", routeEnds(byRef["NA-132"]));
+const neutral = (r) => `<span class="shield neutral">${r.ref}</span>`; // no type colour until answered
+function makeQuestion(r, distract) {
   const kinds = ["find", "name"];
-  if (r.startTown.name !== r.endTown.name) kinds.push("join");
+  if (routeEnds(r)) kinds.push("join");
   const kind = kinds[Math.floor(Math.random() * kinds.length)];
-  if (kind === "find") return { kind, ref: r.ref };
   // distractors: same type first (harder), never another road joining the same two towns
-  const others = shuffle(pool.length >= 4 ? pool : roads).filter((x) => x !== r && (kind !== "join" || pairKey(x) !== pairKey(r)))
+  const others = shuffle(distract).filter((x) => x !== r && (kind !== "join" || pairKey(x) !== pairKey(r)))
     .sort((a, b) => (b.cls === r.cls) - (a.cls === r.cls));
   const options = shuffle([r.ref, ...others.slice(0, 3).map((x) => x.ref)]);
   console.assert(options.includes(r.ref) && new Set(options).size === options.length, "exam options", options);
   return { kind, ref: r.ref, options };
 }
-function examStart() {
-  const pool = roads.filter((r) => !hiddenCls.has(r.cls));
+function examStart(only) {
+  const visible = roads.filter((r) => !hiddenCls.has(r.cls));
+  const pool = only ? only.map((ref) => byRef[ref]) : visible;
   if (!pool.length) return showToast("Activa al menos un tipo de carretera para el examen");
   select(null);
-  const picks = [];
-  while (picks.length < ROUND) picks.push(...shuffle(pool));
-  exam = { qs: picks.slice(0, ROUND).map((r) => makeQuestion(r, pool)), i: 0, score: 0, done: false, pool: pool.length };
+  hoverRef = null;
+  const n = only ? Math.min(pool.length, ROUND) : ROUND;
+  const prior = shuffle(pool.filter((r) => missed.has(r.ref)));
+  let picks = [...prior, ...shuffle(pool.filter((r) => !missed.has(r.ref)))];
+  while (picks.length < n) picks.push(...shuffle(pool));
+  const distract = visible.length >= 4 ? visible : roads;
+  exam = { qs: picks.slice(0, n).map((r) => makeQuestion(r, distract)), n, i: 0, score: 0, done: false, log: [], armed: 0, pool: pool.length };
   document.body.classList.add("exam");
   examEl.hidden = false;
   refreshLabels();
@@ -625,78 +724,130 @@ function examStart() {
 function examEnd() {
   exam = null;
   selectedRef = null;
+  hoverRef = null;
   document.body.classList.remove("exam");
   examEl.hidden = true;
+  if (mobile()) listSheet.set(innerHeight * 0.46);
+  renderList(); // also clears the missed-roads highlight
   refreshLabels();
   map.flyToBounds(navBounds, { ...pad(false), duration: reduced ? 0 : 0.6 });
   examBtn.focus();
 }
-const examFocus = (ref) => { selectedRef = ref; applyStyles(); map.flyToBounds(byRef[ref].layer.getBounds(), { ...pad(false), maxZoom: 11, duration: reduced ? 0 : 0.6 }); };
+function examFit(refs) {
+  const b = L.latLngBounds([]);
+  refs.forEach((ref) => b.extend(byRef[ref].layer.getBounds()));
+  map.flyToBounds(b, { ...pad(false), maxZoom: 11, duration: reduced ? 0 : 0.6 });
+}
 function examShow() {
   const q = exam.qs[exam.i], r = byRef[q.ref];
   exam.done = false;
-  selectedRef = null;
+  selectedRef = q.kind === "name" ? q.ref : null;
+  hoverRef = null;
   applyStyles();
-  if (q.kind === "name") examFocus(q.ref);
+  // "find" needs the map: shrink the phone sheet to just the question
+  if (mobile()) listSheet.set(q.kind === "find" ? Math.min(260, innerHeight * 0.4) : innerHeight * 0.46);
+  if (q.kind === "name") examFit([q.ref]);
   else map.flyToBounds(navBounds, { ...pad(false), duration: reduced ? 0 : 0.6 });
-  const prompt = q.kind === "find" ? `Encuentra en el mapa la ${shield(r)}`
+  const ends = routeEnds(r);
+  const prompt = q.kind === "find" ? `Encuentra en el mapa la ${neutral(r)}`
     : q.kind === "name" ? "¿Qué carretera está resaltada en el mapa?"
-    : `¿Qué carretera une <b>${esc(r.startTown.name)}</b> y <b>${esc(r.endTown.name)}</b>?`;
+    : `¿Qué carretera une <b>${esc(ends[0])}</b> y <b>${esc(ends[1])}</b>?`;
+  const opts = q.options.map((ref, i) => `<button class="exam-opt" data-pick="${ref}"><span class="key" aria-hidden="true">${i + 1}</span>${neutral(byRef[ref])}</button>`).join("");
   examEl.innerHTML = `
-    <div class="exam-top"><span>Pregunta ${exam.i + 1} de ${ROUND}</span><span>${exam.score} ${plural(exam.score, "acierto", "aciertos")}</span>
+    <div class="exam-top"><span>Pregunta ${exam.i + 1} de ${exam.n}</span><span class="exam-score-now">${exam.score} ${plural(exam.score, "acierto", "aciertos")}</span>
       <button class="text-btn" data-act="quit">Salir</button></div>
-    <div class="exam-bar" aria-hidden="true"><span style="width:${(100 * exam.i) / ROUND}%"></span></div>
+    <div class="exam-bar" aria-hidden="true"><span style="width:${(100 * exam.i) / exam.n}%"></span></div>
     <h2 class="exam-q" tabindex="-1">${prompt}</h2>
-    ${q.options ? `<div class="exam-opts">${q.options.map((ref) => `<button class="exam-opt" data-pick="${ref}">${shield(byRef[ref])}</button>`).join("")}</div>`
-      : `<p class="exam-hint">Haz clic o toca la carretera en el mapa.</p>`}
+    ${q.kind === "find" ? `<p class="exam-hint">Haz clic o toca la carretera en el mapa.</p>` : `<div class="exam-opts">${opts}</div>`}
     <p class="exam-fb" role="status"></p>
-    <button class="exam-next" data-act="next" hidden>${exam.i + 1 < ROUND ? "Siguiente pregunta" : "Ver resultado"}</button>`;
+    <button class="exam-next" data-act="next" hidden>${exam.i + 1 < exam.n ? "Siguiente pregunta" : "Ver resultado"}</button>`;
   examEl.querySelector(".exam-q").focus({ preventScroll: true });
 }
+// Map clicks only answer "find" questions; elsewhere they would score the highlighted road for free.
+function examMapClick(ref) {
+  const q = exam.qs[exam.i];
+  if (exam.finished || exam.done) return;
+  if (q.kind === "find") examPick(ref);
+  else showToast("Elige una de las opciones");
+}
 function examPick(ref) {
-  if (!exam || exam.done) return;
+  if (!exam || exam.done || exam.finished) return;
   const q = exam.qs[exam.i], r = byRef[q.ref], ok = ref === q.ref;
   exam.done = true;
-  if (ok) exam.score++;
+  exam.log.push({ ...q, pick: ref, ok });
+  if (ok) { exam.score++; missed.delete(q.ref); } else missed.add(q.ref);
+  saveMissed();
   examEl.querySelectorAll("[data-pick]").forEach((b) => {
     b.disabled = true;
+    b.innerHTML = shield(byRef[b.dataset.pick]);
     b.classList.toggle("right", b.dataset.pick === q.ref);
     b.classList.toggle("wrong", b.dataset.pick === ref && !ok);
+    if (b.dataset.pick === ref && !ok) b.insertAdjacentHTML("beforeend", `<span class="mark">${icon("x")}</span>`);
+    if (b.dataset.pick === q.ref) b.insertAdjacentHTML("beforeend", `<span class="mark">${icon("check")}</span>`);
   });
+  examEl.querySelector(".exam-q .shield.neutral")?.classList.replace("neutral", r.cls);
   const fb = examEl.querySelector(".exam-fb");
   fb.className = `exam-fb ${ok ? "ok" : "ko"}`;
-  fb.innerHTML = `<b class="verdict">${ok ? "¡Correcto!" : "No."}</b> ${!ok && q.kind === "find" && byRef[ref] ? `Esa es la ${shield(byRef[ref])}. ` : ""}La respuesta: ${shield(r)} ${esc(title(r.name))}`;
-  examEl.querySelector(".exam-top span:nth-child(2)").textContent = `${exam.score} ${plural(exam.score, "acierto", "aciertos")}`;
-  if (q.kind !== "name") examFocus(q.ref);
+  fb.innerHTML = `<b class="verdict">${ok ? "¡Correcto!" : "No."}</b> ${!ok && byRef[ref] ? `Has elegido la ${shield(byRef[ref])}. ` : ""}La respuesta: ${shield(r)} ${esc(title(r.name))}`
+    + (!ok && byRef[ref] ? `<button class="text-btn peek" data-act="peek" data-ref="${ref}" aria-pressed="false">Ver dónde está la ${esc(ref)}</button>` : "");
+  examEl.querySelector(".exam-score-now").textContent = `${exam.score} ${plural(exam.score, "acierto", "aciertos")}`;
+  // one road on the map at a time: the answer; "Ver dónde está…" swaps to the wrong pick and back
+  selectedRef = q.ref;
+  hoverRef = null;
+  applyStyles();
+  examFit([q.ref]);
   const next = examEl.querySelector(".exam-next");
   next.hidden = false;
   next.focus({ preventScroll: true });
 }
+const examWhat = (l) => (l.kind === "find" ? "Encontrarla en el mapa" : l.kind === "name" ? "Reconocerla resaltada"
+  : `Une ${routeEnds(byRef[l.ref]).join(" y ")}`);
 function examResult() {
+  exam.finished = true;
   selectedRef = null;
+  hoverRef = null;
+  const miss = exam.log.filter((l) => !l.ok);
+  searchHits = new Set(miss.map((l) => l.ref)); // light the missed roads on the map
   applyStyles();
-  const pct = exam.score / ROUND;
+  if (mobile()) listSheet.set(innerHeight * 0.6);
+  map.flyToBounds(navBounds, { ...pad(false), duration: reduced ? 0 : 0.6 });
+  const pct = exam.score / exam.n;
   examEl.innerHTML = `
     <div class="exam-top"><span>Resultado</span><span></span><button class="text-btn" data-act="quit">Salir</button></div>
-    <div class="exam-score"><b>${exam.score}</b><span>de ${ROUND}</span></div>
-    <h2 class="exam-q" tabindex="-1">${pct === 1 ? "Ronda perfecta." : pct >= 0.7 ? "Muy bien, te las sabes." : pct >= 0.4 ? "Vas bien; repasa las que fallaste." : "Toca repasar la lista y volver a intentarlo."}</h2>
-    <p class="exam-hint">Preguntas sobre ${exam.pool} ${plural(exam.pool, "carretera", "carreteras")}. Usa los filtros de tipo para estudiar una red concreta.</p>
-    <button class="exam-next" data-act="again">Otra ronda</button>`;
+    <div class="exam-score"><b>${exam.score}</b><span>de ${exam.n}</span></div>
+    <h2 class="exam-q" tabindex="-1">${pct === 1 ? "Ronda perfecta." : pct >= 0.7 ? "Muy bien, te las sabes." : pct >= 0.4 ? "Vas bien; repasa las que fallaste." : "Toca repasar las que fallaste."}</h2>
+    <ol class="exam-review">${exam.log.map((l) => `<li class="${l.ok ? "ok" : "ko"}"><span class="mark" role="img" aria-label="${l.ok ? "Acierto" : "Fallo"}">${icon(l.ok ? "check" : "x")}</span>
+      ${shield(byRef[l.ref], "button")}<span>${esc(examWhat(l))}${l.ok ? "" : ` · elegiste ${esc(byRef[l.pick]?.ref || "otra")}`}</span></li>`).join("")}</ol>
+    <p class="exam-hint">${miss.length ? "Las falladas están resaltadas en el mapa y saldrán antes en las próximas rondas. " : ""}Toca una carretera para ver su ficha.</p>
+    ${miss.length ? `<button class="exam-next" data-act="retry">Repetir ${miss.length === 1 ? "la fallada" : `las ${miss.length} falladas`}</button>` : ""}
+    <button class="exam-next${miss.length ? " secondary" : ""}" data-act="again">Otra ronda</button>`;
+  paintIcons(examEl);
   examEl.querySelector(".exam-q").focus({ preventScroll: true });
 }
-examBtn.addEventListener("click", examStart);
+examBtn.addEventListener("click", () => examStart());
 examEl.addEventListener("click", (e) => {
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (act === "quit") return examEnd();
   if (act === "again") return examStart();
-  if (act === "next") { exam.i++; return exam.i < ROUND ? examShow() : examResult(); }
+  if (act === "retry") return examStart([...new Set(exam.log.filter((l) => !l.ok).map((l) => l.ref))]);
+  if (act === "next") { exam.i++; return exam.i < exam.n ? examShow() : examResult(); }
+  if (act === "peek") {
+    const b = e.target.closest("[data-act]"), q = exam.qs[exam.i], on = b.getAttribute("aria-pressed") !== "true";
+    b.setAttribute("aria-pressed", on);
+    b.textContent = on ? `Volver a la ${q.ref}` : `Ver dónde está la ${b.dataset.ref}`;
+    selectedRef = on ? b.dataset.ref : q.ref;
+    applyStyles();
+    return examFit([selectedRef]);
+  }
   const pick = e.target.closest("[data-pick]");
-  if (pick) examPick(pick.dataset.pick);
+  if (pick) return examPick(pick.dataset.pick);
+  const review = e.target.closest(".exam-review [data-ref]");
+  if (review) { const ref = review.dataset.ref; examEnd(); select(ref); }
 });
 
 addEventListener("resize", () => {
   for (const [s, el] of [[listSheet, panel], [cardSheet, details]]) if (!mobile()) el.style.height = ""; else if (s.h) s.set(s.h);
-  panel.inert = !!selectedRef && narrow();
+  panel.inert = document.body.classList.contains("has-details") && narrow();
 });
 
 applyTheme();

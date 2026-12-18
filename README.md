@@ -9,9 +9,12 @@ Interactive map of every Navarra road with a 1–3 digit number (A-1, AP-15, N-1
 - Filter chips show/hide road classes; map controls toggle labels, satellite imagery and dark mode
   (remembered, dark by default).
 - `/` focuses search, `↑`/`↓` move through results, `Enter` opens one, `Esc` clears the search or closes the details,
-  `J`/`K` go to the next/previous road. Links like `index.html#NA-150` open a road directly, and Back returns to the previous road.
-- **Examen**: rounds of 10 questions with road labels hidden (find a road on the map, name the highlighted road,
-  which road joins two towns). It uses the road types switched on in the filters.
+  `J`/`K` go to the next/previous road, `?` opens the glossary and shortcuts. Links like `index.html#NA-150` open a road
+  directly, and Back returns to the previous road.
+- **Examen**: rounds of 10 questions with road labels and type colours hidden (find a road on the map, name the
+  highlighted road, which road joins the towns in its official name). Answer with a click or the keys `1`–`4`. It uses the
+  road types switched on in the filters. The result lists every answer; missed roads are remembered in the browser and
+  come first in the next round, and "Repetir" drills only those.
 
 ## Run
 
