@@ -161,6 +161,24 @@ map.createPane("pklabels").style.zIndex = 615;
 const roadRenderer = L.canvas({ tolerance: matchMedia("(pointer: coarse)").matches ? 14 : 7 });
 const haloRenderer = L.canvas({ pane: "halo" });
 // While zooming, Leaflet stretches the last canvas frame; the thick halo then smears off the road. Hide it until redrawn.
+// Animated moves, one at a time. Leaflet drops a move started while a CSS zoom animation runs (or is about to start),
+// so a quick "Siguiente" or a second click left the map on the old view: the latest move waits for the current one.
+let moving = 0, pendingMove = null;
+function moveMap(fn) {
+  if (moving) { pendingMove = fn; return; }
+  moving = setTimeout(moveDone, 1500); // a move whose moveend never comes must not block the next ones
+  fn(); // a move to the current view ends at once (moveend inside fn)
+}
+function moveDone() {
+  clearTimeout(moving);
+  moving = 0;
+  const f = pendingMove;
+  pendingMove = null;
+  if (f) moveMap(f);
+}
+const fitTo = (b, o = {}) => moveMap(() => map.fitBounds(b, { ...o, animate: !reduced }));
+const viewTo = (c, z) => moveMap(() => map.setView(c, z, { animate: !reduced }));
+map.on("moveend", () => moving && moveDone());
 map.on("zoomstart", () => map.getPane("halo").classList.add("moving"));
 map.on("zoomend", () => requestAnimationFrame(() => map.getPane("halo").classList.remove("moving")));
 // PK dots and search rings: SVG above the roads. A second full-map canvas there would swallow road hover.
@@ -206,17 +224,11 @@ for (const r of roads) {
   r.shields.forEach((m, i) => (m.minZoom = i ? 10 : r.km < 5 ? 10.5 : 7));
 }
 
-// Hovered/selected roads are full strength. Search only filters the list; the map lights hits only on the exam
-// result screen (the missed roads), where they stay half-lit even while a road is open.
-const mapHits = () => (exam ? searchHits : null);
-function strength(r) {
-  if (r.ref === hoverRef || r.ref === selectedRef) return 1;
-  const hits = mapHits(), hit = !hits || hits.has(r.ref);
-  return hoverRef || selectedRef ? (hits && hit ? 0.55 : 0.22) : hit ? 1 : 0.22;
-}
+// Only the hovered and the open road are ever lit; everything else dims while one is. Search filters the list, never the map.
+const strength = (r) => (r.ref === hoverRef || r.ref === selectedRef ? 1 : hoverRef || selectedRef ? 0.22 : 1);
 const lit = (r) => strength(r) > 0.5;
 function applyStyles() {
-  const dim = !!(hoverRef || selectedRef || mapHits());
+  const dim = !!(hoverRef || selectedRef);
   halo.clearLayers();
   for (const r of roads) {
     const visible = !hiddenCls.has(r.cls) || r.ref === selectedRef;
@@ -299,8 +311,7 @@ function refreshLabels() {
     }
     for (const m of townMarkers) if (m.pop >= 20000) placeTown(m); // the capital and big towns before road numbers
     let regional = false;
-    if (!exam || exam.finished) for (const r of byPriority) {
-      if (exam && !searchHits?.has(r.ref)) continue; // result screen: only the missed roads get their number
+    if (!exam || exam.finished) for (const r of byPriority) { // a round in progress shows no road numbers
       if (r.cls === "ICF" && !regional) { regional = true; for (const m of townMarkers) if (m.pop >= 5000) placeTown(m); } // county towns before foral numbers
       if (r === sel || hiddenCls.has(r.cls)) continue;
       if (mobile() && z < 9 && r.cls === "ICF") continue; // phones: main network first, foral numbers from zoom 9
@@ -332,7 +343,7 @@ const controls = {
   help: () => openHelp(),
   zoomin: () => { userMoved = true; map.zoomIn(); },
   zoomout: () => { userMoved = true; map.zoomOut(); },
-  fit: () => map.fitBounds(navBounds, { ...pad(!!selectedRef), animate: !reduced }),
+  fit: () => fitTo(navBounds, { ...pad(!!selectedRef) }),
   labels: (b) => { labelsOn = !labelsOn; b.setAttribute("aria-pressed", labelsOn); refreshLabels(); },
   sat: (b) => { satellite = !satellite; b.setAttribute("aria-pressed", satellite); localStorage.setItem("sat", satellite ? "1" : "0"); applyTheme(); },
   theme: () => {
@@ -557,7 +568,7 @@ function select(ref, { fit = true, push = true, focus = true } = {}) {
     refreshLabels();
     if (hadFocus) (exam ? examEl.querySelector(`.exam-review [data-ref="${prev}"]`) : document.getElementById(`row-${prev}`) || search)?.focus({ preventScroll: true });
     // back to where the user was before opening the card (closing a 260 m road must not leave the map at zoom 15)
-    if (prev && viewBefore) map.setView(...viewBefore, { animate: !reduced });
+    if (prev && viewBefore) viewTo(...viewBefore);
     viewBefore = null;
     return;
   }
@@ -577,7 +588,7 @@ function select(ref, { fit = true, push = true, focus = true } = {}) {
   if (focus) document.getElementById("d-title").focus({ preventScroll: true });
 }
 addEventListener("popstate", () => (exam && !exam.finished) || select(decodeURIComponent(location.hash.slice(1)), { push: false }));
-const zoomToRoad = (r) => map.fitBounds(r.layer.getBounds(), { ...pad(true), maxZoom: r.km < 2 ? 15 : 13, animate: !reduced });
+const zoomToRoad = (r) => fitTo(r.layer.getBounds(), { ...pad(true), maxZoom: r.km < 2 ? 15 : 13 });
 
 // Catalogue start/end text as a place: "PK 209,11 de AP-68" -> "Enlace con AP-68"; limits, borders, roundabouts as written.
 const endPlace = (s) => { const t = title(s), m = t.match(/^PK [\d,]+ (?:de )?([A-Z]{1,2}-\d+(?:-[A-Z])?)/); return m ? `Enlace con ${m[1]}` : t; };
@@ -720,7 +731,7 @@ details.addEventListener("click", (e) => {
   const ll = t ? [t.lat, t.lon] : e.target.closest("[data-ll]")?.dataset.ll.split(",").map(Number);
   if (!ll) return;
   if (mobile() && cardSheet.px() > innerHeight * 0.6) cardSheet.set(innerHeight * 0.5);
-  map.setView(ll, 14, { animate: !reduced });
+  viewTo(ll, 14);
 });
 
 // ---------- Exam: find a road, name the lit road, which road joins two towns ----------
@@ -783,8 +794,13 @@ function examStart(only) {
   const visible = roads.filter((r) => !hiddenCls.has(r.cls));
   const pool = only ? only.map((ref) => byRef[ref]) : visible;
   if (!pool.length) return showToast("Activa al menos un tipo de carretera para el examen");
-  select(null);
+  select(null, { focus: false });
+  // a clean map: no open road, hover, search rings or numbered candidates left from before (the search would light towns)
   hoverRef = null;
+  search.value = "";
+  searchHits = null;
+  searchLayer.clearLayers();
+  candLayer.clearLayers();
   const n = only ? Math.min(pool.length, ROUND) : ROUND;
   const prior = shuffle(pool.filter((r) => missed.has(r.ref)));
   let picks = [...prior, ...shuffle(pool.filter((r) => !missed.has(r.ref)))];
@@ -807,9 +823,9 @@ function examEnd() {
   document.body.classList.remove("exam", "exam-done");
   examEl.hidden = true;
   if (mobile()) listSheet.set(innerHeight * 0.46);
-  renderList(); // also clears the missed-roads highlight
+  renderList();
   refreshLabels();
-  map.fitBounds(navBounds, { ...pad(false), animate: !reduced });
+  fitTo(navBounds, { ...pad(false) });
   examBtn.focus();
 }
 // Fit the asked road; short roads zoom in further. With context, also the nearest town of 1,500+ people, so a lone
@@ -823,7 +839,7 @@ function examFit(refs, context = false) {
     b.extend([near[1], near[2]]);
   }
   const km = Math.min(...refs.map((ref) => byRef[ref].km));
-  map.fitBounds(b, { ...pad(false), maxZoom: km < 2 ? 14 : km < 10 ? 12 : 11, animate: !reduced });
+  fitTo(b, { ...pad(false), maxZoom: km < 2 ? 14 : km < 10 ? 12 : 11 });
 }
 // Keyboard fallback for "find": the 4 options get numbers on the map; 1–4 marks one, Intro confirms.
 const candLayer = L.layerGroup().addTo(map);
@@ -864,7 +880,7 @@ function examShow() {
   if (q.kind === "find" && lastInput === "key") showCands(q);
   fitExamSheet(true); // size the sheet first: the map fit pads by its height
   if (q.kind === "name") examFit([q.ref], true);
-  else map.fitBounds(navBounds, { ...pad(false), animate: !reduced });
+  else fitTo(navBounds, { ...pad(false) });
   examEl.querySelector(".exam-q").focus({ preventScroll: true });
   saveExam();
 }
@@ -936,27 +952,33 @@ function examPick(ref) {
   examFit([q.ref]);
   saveExam();
 }
-const examWhat = (l) => (l.kind === "find" ? "Encontrarla en el mapa" : l.kind === "name" ? "Reconocerla resaltada"
+const examWhat = (l) => (l.kind === "find" ? "Encontrarla en el mapa" : l.kind === "name" ? "Reconocerla en el mapa"
   : (([w, ...rest]) => w.toUpperCase() + rest.join(""))(joinText(byRef[l.ref], false)));
+// One answer of the log: the whole row opens the road's card; a miss also shows what was picked.
+const reviewRow = (l) => {
+  const r = byRef[l.ref], pick = byRef[l.pick];
+  return `<li><button class="rv-row ${l.ok ? "ok" : "ko"}" data-ref="${r.ref}"><span class="mark">${icon(l.ok ? "check" : "x")}</span>${shield(r)}`
+    + `<span class="rv-txt"><span class="sr-only">${l.ok ? "Acierto" : "Fallo"}: </span><span class="rv-name">${esc(title(r.name))}</span>`
+    + `<span class="rv-meta">${esc(examWhat(l))}${!l.ok && pick ? ` · elegiste ${shield(pick)}` : ""}</span></span>${icon("next")}</button></li>`;
+};
 function examResult() {
   exam.finished = true;
   document.body.classList.add("exam-done");
   candLayer.clearLayers();
   selectedRef = null;
   hoverRef = null;
-  const miss = exam.log.filter((l) => !l.ok);
-  searchHits = new Set(miss.map((l) => l.ref)); // light the missed roads on the map
-  applyStyles();
+  const miss = exam.log.filter((l) => !l.ok), hits = exam.log.filter((l) => l.ok);
+  applyStyles(); // a plain map: the log below names the misses, the map does not light them
   if (mobile()) listSheet.set(innerHeight * 0.6);
-  map.fitBounds(navBounds, { ...pad(false), animate: !reduced });
+  fitTo(navBounds, { ...pad(false) });
   const pct = exam.score / exam.n;
   examEl.innerHTML = `
     <div class="exam-top"><span>Resultado</span><span></span><button class="text-btn" data-act="quit">Salir</button></div>
     <div class="exam-score"><b>${exam.score}</b><span>de ${exam.n}</span></div>
     <h2 class="exam-q" tabindex="-1">${pct === 1 ? "Ronda perfecta." : pct >= 0.7 ? "Muy bien, te las sabes." : pct >= 0.4 ? "Vas bien; repasa las que fallaste." : "Toca repasar las que fallaste."}</h2>
-    <ol class="exam-review">${exam.log.map((l) => `<li class="${l.ok ? "ok" : "ko"}"><span class="mark" role="img" aria-label="${l.ok ? "Acierto" : "Fallo"}">${icon(l.ok ? "check" : "x")}</span>
-      ${shield(byRef[l.ref], "button")}<span>${esc(examWhat(l))}${l.ok ? "" : ` · elegiste ${esc(byRef[l.pick]?.ref || "otra")}`}</span></li>`).join("")}</ol>
-    <p class="exam-hint">${miss.length ? "Las falladas están resaltadas en el mapa con su número y saldrán antes en las próximas rondas. " : ""}Toca una carretera, aquí o en el mapa, para ver su ficha.</p>
+    ${[["Falladas", miss], ["Acertadas", hits]].filter(([, ls]) => ls.length).map(([h, ls]) => `<h3 class="rv-h"><span>${h}</span><span>${ls.length}</span></h3>
+      <ul class="exam-review">${ls.map(reviewRow).join("")}</ul>`).join("")}
+    <p class="exam-hint">${miss.length ? "Las falladas saldrán antes en las próximas rondas. " : ""}Toca una para ver su ficha.</p>
     ${miss.length ? `<button class="exam-next" data-act="retry">Repetir ${miss.length === 1 ? "la fallada" : `las ${miss.length} falladas`}</button>` : ""}
     <button class="exam-next${miss.length ? " secondary" : ""}" data-act="again">Otra ronda</button>`;
   paintIcons(examEl);

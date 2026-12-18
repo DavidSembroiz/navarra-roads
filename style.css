@@ -184,12 +184,24 @@ body.exam:not(.exam-done) .leaflet-tooltip.tip, body.exam .exam-btn { display: n
 .exam-opt:disabled { cursor: default; opacity: .55; }
 .exam-opt .shield { font-size: 15px; }
 .exam-opt .key { position: absolute; top: 5px; left: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
-.exam-review .ic { width: 16px; height: 16px; }
-.exam-review .ok .mark { color: var(--ok); }
-.exam-review .ko .mark { color: var(--ko); }
+.rv-h { display: flex; justify-content: space-between; margin: 18px 0 6px; font: 600 12px/1 var(--font-ui); color: var(--muted);
+  text-transform: none; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.rv-row { display: grid; grid-template-columns: 16px auto 1fr 16px; gap: 10px; align-items: center; width: 100%; padding: 9px 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+  transition: background-color .15s; }
+.rv-row:hover { background: var(--surface-2); }
+.rv-row .ic { width: 16px; height: 16px; }
+.rv-row > .ic { color: var(--muted); }
+.rv-row.ok .mark { color: var(--ok); } .rv-row.ko .mark { color: var(--ko); }
+.rv-row .mark { display: grid; }
+.rv-row > .shield { justify-self: start; }
+.rv-txt { display: grid; gap: 2px; min-width: 0; }
+.rv-name { font-size: 13.5px; font-weight: 500; line-height: 1.3; }
+.rv-meta { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.rv-meta .shield { font-size: 11px; padding: 1px 5px; vertical-align: 1px; }
 .shield.neutral { background: var(--surface-3); color: var(--ink); border-color: var(--line); box-shadow: none; }
-.exam-review { display: grid; gap: 6px; margin: 14px 0 12px; padding: 0; list-style: none; }
-.exam-review li { display: grid; grid-template-columns: 18px auto 1fr; gap: 8px; align-items: center; font-size: 13px; color: var(--ink-2); }
+.exam-review { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.exam-review + .exam-hint { margin-top: 12px; }
 .exam-next.secondary { background: var(--surface-2); color: var(--ink); }
 .exam-fb { min-height: 1.5em; margin: 14px 0 0; font-weight: 500; }
 .exam-fb { color: var(--ink-2); }
