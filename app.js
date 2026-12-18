@@ -390,7 +390,7 @@ help.innerHTML = `<div class="help-head"><h2 id="help-title">Glosario y atajos</
   <h3 class="sec-h">Tipos de carretera</h3>
   <dl class="gloss">${ORDER.map((c) => `<dt><i style="background:var(--c-${c})"></i>${CLASS[c].name}</dt><dd>${CLASS[c].desc}</dd>`).join("")}</dl>
   <h3 class="sec-h">Prefijos</h3>
-  <dl class="gloss">${PREFIXES.map(([k, v]) => `<dt>${k}-</dt><dd>${v}</dd>`).join("")}</dl>
+  <dl class="gloss pfx">${PREFIXES.map(([k, v]) => `<dt>${k}-</dt><dd>${v}</dd>`).join("")}</dl>
   <p class="note">El color de la línea indica la red del catálogo, no el prefijo: la N-121-A es de altas prestaciones y la PA-32, de interés general.</p>
   <h3 class="sec-h">Términos</h3>
   <dl class="gloss">${TERMS.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
@@ -441,7 +441,7 @@ function renderList() {
       if (m.town.lat != null && !ringed.has(key)) { ringed.add(key); ring(m.town.name, m.town.lat, m.town.lon); }
     }
     (groups[r.cls] ||= []).push(`<button class="road-item${hiddenCls.has(r.cls) ? " filtered" : ""}" id="row-${r.ref}" data-ref="${r.ref}" tabindex="-1" style="--accent:var(--c-${r.cls})">${shield(r)}
-      <span class="nm">${esc(title(r.name))}${via ? `<span class="via">${esc(via)}</span>` : ""}</span>
+      <span class="nm">${nw(esc(title(r.name)))}${via ? `<span class="via">${esc(via)}</span>` : ""}</span>
       <span class="km">${fmt(r.km, 1)} km</span></button>`);
   }
   const showAll = `<button class="text-btn" data-act="showall">Mostrar todos los tipos</button>`;
@@ -460,7 +460,8 @@ function renderList() {
   // one Tab stop for the whole list (the open road, else the first); arrows move inside it
   (document.getElementById(`row-${selectedRef}`) || list.querySelector(".road-item"))?.setAttribute("tabindex", "0");
   clearTimeout(srTimer);
-  if (q) srTimer = setTimeout(() => (sr.textContent = searchHits.size ? `${searchHits.size} ${plural(searchHits.size, "carretera", "carreteras")}` : "Ninguna carretera"), 600);
+  const n = searchHits?.size; // counted now: starting an exam clears the hits before the announcement runs
+  if (q) srTimer = setTimeout(() => (sr.textContent = n ? `${n} ${plural(n, "carretera", "carreteras")}` : "Ninguna carretera"), 600);
   applyStyles();
   syncRingLabels();
 }
@@ -591,6 +592,8 @@ addEventListener("popstate", () => (exam && !exam.finished) || select(decodeURIC
 const zoomToRoad = (r) => fitTo(r.layer.getBounds(), { ...pad(true), maxZoom: r.km < 2 ? 15 : 13 });
 
 // Catalogue start/end text as a place: "PK 209,11 de AP-68" -> "Enlace con AP-68"; limits, borders, roundabouts as written.
+// Road references inside text keep together: the hyphen is a line-break opportunity ("Enlace con NA-" / "1110"). Escaped HTML in, HTML out.
+const nw = (html) => html.replace(/\b[A-Z]{1,2}-\d+(?:-[A-Z])?\b/g, (m) => `<span class="nw">${m}</span>`);
 const endPlace = (s) => { const t = title(s), m = t.match(/^PK [\d,]+ (?:de )?([A-Z]{1,2}-\d+(?:-[A-Z])?)/); return m ? `Enlace con ${m[1]}` : t; };
 const pkText = (pk) => (pk == null ? "–" : fmt(pk, Number.isInteger(pk) ? 0 : 1));
 // Nearest town to a kilometre point of the road (for section endpoints).
@@ -627,9 +630,9 @@ function renderDetails(r) {
   const endRow = (town, idx, pk, label, origen) => {
     const t = r.towns[idx], ll = pkLatLon(r, pk), far = town.km > 2 || isLimit(origen);
     const text = far ? endPlace(origen) : town.name;
-    const name = t && !far ? townBtn(t, idx) : ll ? `<button class="town-btn" data-ll="${ll.join(",")}">${esc(text)}</button>` : `<b>${esc(text)}</b>`;
+    const name = t && !far ? townBtn(t, idx) : ll ? `<button class="town-btn" data-ll="${ll.join(",")}">${nw(esc(text))}</button>` : `<b>${nw(esc(text))}</b>`;
     const sub = (far ? [`${label}`, `cerca de ${esc(town.name)}, centro a ${fmt(town.km, 1)} km`]
-      : [`${label}: ${esc(title(origen))}`, town.km >= 0.5 ? `centro a ${fmt(town.km, 1)} km` : "", t ? meta(t, false) : ""]).filter(Boolean).join(" · ");
+      : [`${label}: ${nw(esc(title(origen)))}`, town.km >= 0.5 ? `centro a ${fmt(town.km, 1)} km` : "", t ? meta(t, false) : ""]).filter(Boolean).join(" · ");
     return `<li class="stop end-pt${t?.trav ? " trav" : ""}"><span class="pk">${pkText(pk)}</span><span class="node"></span>
       <div class="what">${name}${t ? badge(t) : ""}<small>${sub}</small></div></li>`;
   };
@@ -644,13 +647,13 @@ function renderDetails(r) {
     const a = townAtPk(r, t.pkIni), b = townAtPk(r, t.pkFin);
     return `<div class="tramo"><span class="n">${t.tramo || 1}</span>
       <div><b>${esc(a || title(t.origen))}</b> ${icon("arrow")} <b>${esc(b || title(t.final))}</b>
-        <small>PK ${fmt(t.pkIni, 2)} – ${fmt(t.pkFin, 2)} · ${esc(title(t.origen))} → ${esc(title(t.final))}</small></div>
+        <small>PK ${fmt(t.pkIni, 2)} – ${fmt(t.pkFin, 2)} · ${nw(esc(title(t.origen)))} → ${nw(esc(title(t.final)))}</small></div>
       <span class="km">${fmt(t.km, 2)} km</span></div>`;
   }).join("");
 
   const nameHasEnds = [r.startTown, r.endTown].every((t) => fold(r.name).includes(fold(t.name.split(" / ")[0])));
   const end = (t, label, pk, origen) => t.km > 2 || isLimit(origen)
-    ? `<div class="end"><span>${label} · PK ${pkText(pk)}</span><b>${esc(endPlace(origen))}</b><small>cerca de ${esc(t.name)}</small></div>`
+    ? `<div class="end"><span>${label} · PK ${pkText(pk)}</span><b>${nw(esc(endPlace(origen)))}</b><small>cerca de ${esc(t.name)}</small></div>`
     : `<div class="end"><span>${label} · PK ${pkText(pk)}</span><b>${esc(t.name)}</b>${t.km >= 0.5 ? `<small>centro a ${fmt(t.km, 1)} km</small>` : ""}</div>`;
   const imd = r.imd;
   const pct = (v) => (100 * v) / imd.max;
@@ -673,7 +676,7 @@ function renderDetails(r) {
           <button class="icon-btn" data-act="close" aria-label="Cerrar ficha" title="Cerrar (Esc)"><span data-icon="x"></span></button>
         </div>
       </div>
-      <h2 id="d-title" tabindex="-1">${esc(title(r.name))}</h2>
+      <h2 id="d-title" tabindex="-1">${nw(esc(title(r.name)))}</h2>
     </header>
     <div class="d-body">
       <span class="pill"><i></i>${classes}</span>
@@ -703,7 +706,7 @@ function renderDetails(r) {
           <div class="range-l"><span>mín. ${fmt(imd.min)}</span><span>media ${fmt(imd.avg)} vehículos al día</span><span>máx. ${fmt(imd.max)}</span></div>
           <div class="split" aria-hidden="true"><span style="width:${imd.heavyPct}%"></span></div>
           <div class="range-l"><span>${fmt(imd.heavyPct, 1)} % vehículos pesados</span></div>
-          <p class="note">Tramo con más tráfico: ${esc(imd.busiest)}</p>
+          <p class="note">Tramo con más tráfico: ${nw(esc(imd.busiest))}</p>
         </div>` : ""}
       <p class="sources">Fuentes: ${sources.map(esc).join(" · ")}</p>
     </div>`;
@@ -799,6 +802,7 @@ function examStart(only) {
   hoverRef = null;
   search.value = "";
   searchHits = null;
+  clearTimeout(srTimer); // nor announce the old search's count over the first question
   searchLayer.clearLayers();
   candLayer.clearLayers();
   const n = only ? Math.min(pool.length, ROUND) : ROUND;
@@ -932,7 +936,7 @@ function examPick(ref) {
   const miss = !ok && byRef[ref];
   const row = (x, good, label) => {
     const inner = `<span class="mark">${icon(good ? "check" : "x")}</span>${shield(x)}`
-      + `<span class="nm"><span class="sr-only">${label}: </span>${esc(title(x.name))}</span>`;
+      + `<span class="nm"><span class="sr-only">${label}: </span>${nw(esc(title(x.name)))}</span>`;
     return miss
       ? `<button class="fb-road ${good ? "ok" : "ko"}" data-act="show" data-ref="${x.ref}" aria-pressed="${good}" title="Ver en el mapa">${inner}${icon("crosshair")}</button>`
       : `<div class="fb-road ok">${inner}</div>`;
@@ -958,8 +962,8 @@ const examWhat = (l) => (l.kind === "find" ? "Encontrarla en el mapa" : l.kind =
 const reviewRow = (l) => {
   const r = byRef[l.ref], pick = byRef[l.pick];
   return `<li><button class="rv-row ${l.ok ? "ok" : "ko"}" data-ref="${r.ref}"><span class="mark">${icon(l.ok ? "check" : "x")}</span>${shield(r)}`
-    + `<span class="rv-txt"><span class="sr-only">${l.ok ? "Acierto" : "Fallo"}: </span><span class="rv-name">${esc(title(r.name))}</span>`
-    + `<span class="rv-meta">${esc(examWhat(l))}${!l.ok && pick ? ` · elegiste ${shield(pick)}` : ""}</span></span>${icon("next")}</button></li>`;
+    + `<span class="rv-txt"><span class="sr-only">${l.ok ? "Acierto" : "Fallo"}: </span><span class="rv-name">${nw(esc(title(r.name)))}</span>`
+    + `<span class="rv-meta">${esc(examWhat(l))}${!l.ok && pick ? ` · <span class="nw">elegiste ${shield(pick)}</span>` : ""}</span></span>${icon("next")}</button></li>`;
 };
 function examResult() {
   exam.finished = true;
@@ -976,7 +980,7 @@ function examResult() {
     <div class="exam-top"><span>Resultado</span><span></span><button class="text-btn" data-act="quit">Salir</button></div>
     <div class="exam-score"><b>${exam.score}</b><span>de ${exam.n}</span></div>
     <h2 class="exam-q" tabindex="-1">${pct === 1 ? "Ronda perfecta." : pct >= 0.7 ? "Muy bien, te las sabes." : pct >= 0.4 ? "Vas bien; repasa las que fallaste." : "Toca repasar las que fallaste."}</h2>
-    ${[["Falladas", miss], ["Acertadas", hits]].filter(([, ls]) => ls.length).map(([h, ls]) => `<h3 class="rv-h"><span>${h}</span><span>${ls.length}</span></h3>
+    ${[["Falladas", miss], ["Acertadas", hits]].filter(([, ls]) => ls.length).map(([h, ls]) => `<h3 class="sec-h">${h} <em>${ls.length}</em></h3>
       <ul class="exam-review">${ls.map(reviewRow).join("")}</ul>`).join("")}
     <p class="exam-hint">${miss.length ? "Las falladas saldrán antes en las próximas rondas. " : ""}Toca una para ver su ficha.</p>
     ${miss.length ? `<button class="exam-next" data-act="retry">Repetir ${miss.length === 1 ? "la fallada" : `las ${miss.length} falladas`}</button>` : ""}
