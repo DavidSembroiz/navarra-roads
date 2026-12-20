@@ -215,12 +215,13 @@ for (const r of roads) {
     .bindTooltip(tipHtml(r), { sticky: true, className: "tip", direction: "top", offset: [0, -12] })
     .on("mouseover", () => setHover(r.ref))
     .on("mouseout", () => setHover(null))
-    .on("click", () => (exam && !exam.finished ? examMapClick(r.ref) : select(r.ref)));
+    // the hover hint goes once clicked: a tap opens it too (Leaflet treats it as hover) and no finger ever leaves to close it
+    .on("click", () => { r.layer.closeTooltip(); exam && !exam.finished ? examMapClick(r.ref) : select(r.ref); });
   r.shields = r.labels.map((ll) => L.marker(ll, {
     pane: "shields", keyboard: false,
     icon: L.divIcon({ className: "road-label", html: shield(r), iconSize: [0, 0] }),
   }).bindTooltip(tipHtml(r), { className: "tip", direction: "top", offset: [0, -14] })
-    .on("click", () => select(r.ref)).on("mouseover", () => setHover(r.ref)).on("mouseout", () => setHover(null)));
+    .on("click", (e) => { e.target.closeTooltip(); select(r.ref); }).on("mouseover", () => setHover(r.ref)).on("mouseout", () => setHover(null)));
   r.shields.forEach((m, i) => (m.minZoom = i ? 10 : r.km < 5 ? 10.5 : 7));
 }
 
